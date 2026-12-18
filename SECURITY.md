@@ -16,4 +16,6 @@ The Go module depends on `gopkg.in/yaml.v3` v3.0.1 only. The runner, daemon, Sea
 
 The daemon's GitHub token stays in the daemon process. Socket requests cannot set it, and check processes do not receive it. A publish URL with embedded userinfo is rejected.
 
+The GitHub Actions verifier checks out the pinned `9uiLe/verlock` commit and reads policy, trust, changed paths, and the `refs/verlock` bundle from the API. It does not check out pull-request code. The job token is read-only. A Check Run or pull request comment is an operator's GitHub App, not a credential in this binary. See [docs/github-actions.md](docs/github-actions.md).
+
 `go.mod` selects Go 1.26.12 so `govulncheck` v1.11.0 does not report the `net/http` findings that are reachable from the GitHub client on Go 1.26.10. The Nix pin stays on nixos-26.05 for the four-system shell; CI installs the `go.mod` version.

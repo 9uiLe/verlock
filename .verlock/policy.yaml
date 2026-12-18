@@ -1,0 +1,27 @@
+version: 1
+# A pull request that does not touch Go files has nothing to run. Sensitive
+# paths still ask for a person. An empty match is not a failed attestation.
+failOnEmptyMatch: false
+sensitivePaths:
+  - ".verlock/**"
+  - ".github/**"
+  - "flake.nix"
+  - "flake.lock"
+  - "go.mod"
+  - "go.sum"
+  - "macos/**"
+profiles:
+  go:
+    paths:
+      - "**/*.go"
+      - "/go.mod"
+      - "/go.sum"
+    checks:
+      - id: vet
+        adapter: exit-code/v1
+        command: ["go", "vet", "./..."]
+        timeoutSeconds: 600
+      - id: test
+        adapter: exit-code/v1
+        command: ["go", "test", "-race", "./..."]
+        timeoutSeconds: 1800

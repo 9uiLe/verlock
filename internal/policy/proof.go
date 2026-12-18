@@ -74,3 +74,11 @@ func (v VerifiedPolicy) Check(id string) (Check, bool) {
 func (v VerifiedPolicy) FailOnEmptyMatch() bool {
 	return v.p != nil && v.p.FailOnEmptyMatch
 }
+
+// SensitivePaths returns a copy of the normalized sensitive-path patterns.
+func (v VerifiedPolicy) SensitivePaths() []string {
+	if v.p == nil {
+		return nil
+	}
+	return append([]string{}, v.p.SensitivePaths...)
+}

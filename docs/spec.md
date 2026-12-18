@@ -327,13 +327,18 @@ Untrusted strings (testcase names, failure messages, Ruff messages) are escaped 
 
 ## 8. GitHub Actions
 
-The workflow that verifies a pull request should:
+`verlock gha-verify` is the Actions entry point. It does not check out the pull request and it does not run git hooks. The reusable workflow is `.github/workflows/verify-reusable.yml`. The caller example is `examples/workflows/verlock-verify.yml`. Operator steps, the trust model, and the optional Check Run are in [docs/github-actions.md](github-actions.md).
 
-1. Read `.verlock/policy.yaml` and `.verlock/trusted-keys.json` from the base SHA.
-2. Read the bundle and the changed-file list (`git diff --name-status -z BASE HEAD`) from the pull request.
-3. Run `verlock verify` with `--expected-sha` set to the head SHA and `--expected-base` set to the base SHA.
-4. Append `--format markdown` to `$GITHUB_STEP_SUMMARY`.
-5. Treat exit 1 as a failed check. If the summary says human review is required, the repository's own review rules decide whether that blocks merge.
+The command:
+
+1. Reads the pull request, or a commit, from the GitHub API.
+2. Reads `.verlock/policy.yaml` and `.verlock/trusted-keys.json` from the repository default branch, not from the pull request head.
+3. Reads changed paths from `GET /repos/{owner}/{repo}/pulls/{n}/files`, including a rename's previous name. A commit target uses the compare API.
+4. Downloads the tarball of `refs/verlock/pr-<N>` or `refs/verlock/sha-<SHA>` (or `--bundle-ref`) and extracts it in a fresh directory.
+5. Runs the offline procedure in section 7 with `--expected-sha` set to the head SHA and `--expected-base` set to the base SHA. The changed-file list is always supplied, so a successful evaluation is `verified-pass` or `verified-needs-human-review`.
+6. Writes a Markdown summary. The workflow appends it to `$GITHUB_STEP_SUMMARY`.
+
+Exit 1 is `failed-verification`, including a bundle, policy, or trust file that could not be fetched. `verified-needs-human-review` exits 0 and names the sensitive paths and the attempt history. The repository's review rules decide whether that blocks merge.
 
 Spot checks and full CI for release or high-risk changes stay the operator's policy. They are not part of this verifier.
 
