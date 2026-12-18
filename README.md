@@ -4,7 +4,9 @@ Verlock lets a developer run tests on their own Mac, then gives a pull request a
 
 There is no always-on verification server. GitHub Actions is the verifier.
 
-The Go verifier is the offline check. The local runner (`verlock run` and `verlock daemon`) fetches the pull request from the GitHub API, runs the default-branch policy, and signs the bundle. On a Mac, signing can use a non-exportable Secure Enclave key and test processes can be wrapped in Seatbelt. Linux CI runs the verifier, the runner against a mock GitHub, and the Seatbelt generator. It does not compile the Swift helper.
+The Go verifier is the offline check. The local runner (`verlock run` and `verlock daemon`) fetches the pull request from the GitHub API, runs the default-branch policy, and signs the bundle. On a Mac, signing can use a non-exportable Secure Enclave key and test processes can be wrapped in Seatbelt. `verlock gha-verify` is what the reusable GitHub Actions workflow runs: default-branch policy and trust, the pull request's changed files from the API, and the bundle on `refs/verlock/pr-N`. Linux CI runs the verifier, the runner against a mock GitHub, and the Seatbelt generator. It does not compile the Swift helper.
+
+Guides: [verification spec](docs/spec.md), [macOS setup](docs/macos-setup.md), [GitHub Actions](docs/github-actions.md), [security reports](SECURITY.md).
 
 ## What a pass means
 
@@ -29,11 +31,11 @@ A person or agent who can already run as the developer can still:
 - Hollow out pull-request build scripts or test code before the signed process reads them, so the report describes a different program than the one a reviewer thinks ran.
 - If they can use the signing key, lie about process termination. Step 1's `verlock keygen` / `verlock sign` keys are exportable software keys for tests. They are not a production boundary.
 
-Random spot-check CI, and full CI for high-risk or release changes, are outside Verlock. Each repository operator decides when those run. Verlock does not replace them.
+Random spot-check CI, and full CI for high-risk or release changes, are outside Verlock. Each repository operator decides when those run. Verlock does not replace them. This repository's own sampler is [`.github/workflows/spot-check.yml`](.github/workflows/spot-check.yml), described in [docs/github-actions.md](docs/github-actions.md). Adopter repositories do not run that workflow.
 
 Other limits, by design:
 
-- The verifier trusts the policy file and trust file it is given. A workflow must pass the copies from the protected base branch. A pull request that edits `.verlock/` or CI config is reported as needing human review; it is not, by itself, a failed signature check.
+- The verifier trusts the policy file and trust file it is given. `verlock gha-verify` reads both from the default branch. A pull request that edits `.verlock/` or CI config is reported as needing human review; it is not, by itself, a failed signature check.
 - Exit status is a signed observation. Report contents (JUnit, Ruff JSON) are evaluated again on the verifier. `exit-code/v1` does not prove that any test ran.
 - The check is about one head commit and one base commit. It does not attest a merge commit, and it expires 30 minutes after the run finishes.
 
@@ -41,18 +43,18 @@ Other limits, by design:
 
 ```mermaid
 flowchart LR
-  mac["Developer Mac: tests run locally"] --> bundle["Signed attestation bundle"]
-  bundle --> pr["Pull request"]
-  pr --> gha["GitHub Actions, lightweight Linux"]
-  base["Base branch policy and trusted-keys.json"] --> gha
-  gha --> summary["Job summary: pass or fail"]
+  mac["Developer Mac: verlock run"] --> ref["refs/verlock/pr-N"]
+  pin["Pinned verlock commit"] --> job["GitHub Actions: verlock gha-verify"]
+  api["GitHub API: default-branch policy and trust, pull request files"] --> job
+  ref --> job
+  job --> summary["Step summary: verified-pass, verified-needs-human-review, or failed-verification"]
 ```
 
-The Mac half is a non-exportable P-256 key in the Secure Enclave, invoked through `macos/verlock-se-signer`, plus lightweight Seatbelt rules around AI agents and test processes. The helper signs the DSSE pre-authentication encoding once with SHA-256 and emits 64-byte raw R||S. Setup is in [docs/macos-setup.md](docs/macos-setup.md).
+The Mac half is a non-exportable P-256 key in the Secure Enclave, invoked through `macos/verlock-se-signer`, plus lightweight Seatbelt rules around AI agents and test processes. The helper signs the DSSE pre-authentication encoding once with SHA-256 and emits 64-byte raw R||S. Setup is in [docs/macos-setup.md](docs/macos-setup.md). The Actions half is in [docs/github-actions.md](docs/github-actions.md). The job checks out the pinned Verlock commit, not the pull request.
 
 ## Decision contracts
 
-Verification and execution outcomes are closed sums, not booleans. `verlock verify` returns one of `verified-pass`, `verified-needs-human-review`, `offline-verified`, or `failed-verification`. Process endings are `exited`, `timed out`, `signaled`, or `start failed`. Renderers and the exit code implement a handler method for every case, so a new outcome fails the build until each consumer names it.
+Verification and execution outcomes are closed sums, not booleans. `verlock verify` returns one of `verified-pass`, `verified-needs-human-review`, `offline-verified`, or `failed-verification`. `verlock gha-verify` returns that verdict, or an unavailable fetch, and an unavailable fetch is `failed-verification`. Process endings are `exited`, `timed out`, `signaled`, or `start failed`. Renderers and the exit code implement a handler method for every case, so a new outcome fails the build until each consumer names it.
 
 Facts that have already been checked are proof values minted only by the package that checked them: a parsed policy, a signature checked against the trust file, a fetched GitHub tree, and a finished local run. Later steps take those values, so an unverified blob cannot be passed in by accident. Policy matching, report evaluation, verdict selection, and Seatbelt text are pure. GitHub, tar extraction, processes, the Unix socket, the Swift helper, and bundle writes stay at the edge.
 
@@ -77,7 +79,7 @@ Exit 0 means the bundle passed. Exit 1 means it failed; the report names reason 
 
 `--changed-files` is a file list, `git diff --name-status`, or the NUL-separated `-z` form. Renames contribute both paths. Deletions contribute the old path. Without this flag the command still checks the signature and each included check, and it says that profile selection was not evaluated.
 
-Take `--policy` and `--trust` from the base branch, not from the pull request head.
+Take `--policy` and `--trust` from the default branch, not from the pull request head. `verlock gha-verify` does that itself. `verified-needs-human-review` exits 0 and names the sensitive paths and the attempt history. `failed-verification` exits 1.
 
 The full schema, digest, adapters, and reason codes are in [docs/spec.md](docs/spec.md). [`examples/policy.yaml`](examples/policy.yaml) is a valid policy.
 

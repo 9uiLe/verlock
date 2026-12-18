@@ -1,0 +1,106 @@
+name: Verlock verify
+
+# Reusable attestation check. Callers pin this file's commit. The job
+# checks out that same commit of 9uiLe/verlock and never checks out the
+# pull request. Policy and trust come from the default branch via the API.
+on:
+  workflow_call:
+    inputs:
+      bundle_ref:
+        description: refs/verlock/... bundle ref. Empty selects refs/verlock/pr-N or refs/verlock/sha-SHA.
+        type: string
+        default: ""
+      sha:
+        description: 40 or 64 lowercase hex commit. Used only when the event is not pull_request.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Require the pinned verlock commit
+        env:
+          VERLOCK_REPOSITORY: ${{ job.workflow_repository }}
+          VERLOCK_SHA: ${{ job.workflow_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$VERLOCK_REPOSITORY" != "9uiLe/verlock" ]; then
+            echo "verifier source must be 9uiLe/verlock" >&2
+            exit 1
+          fi
+          if [[ ! "$VERLOCK_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "job.workflow_sha must be a 40-character lowercase hex commit" >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: 9uiLe/verlock
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Build verlock
+        run: go build -trimpath -o "$RUNNER_TEMP/verlock" ./cmd/verlock
+
+      - name: Verify attestation
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERLOCK_REPO: ${{ github.repository }}
+          VERLOCK_EVENT: ${{ github.event_name }}
+          VERLOCK_PR: ${{ github.event.pull_request.number }}
+          VERLOCK_SHA: ${{ inputs.sha }}
+          VERLOCK_BUNDLE_REF: ${{ inputs.bundle_ref }}
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/verlock-summary.md"
+          args=(--repo "$VERLOCK_REPO")
+          if [ -n "$VERLOCK_BUNDLE_REF" ]; then
+            case "$VERLOCK_BUNDLE_REF" in
+              refs/verlock/*) ;;
+              *)
+                echo "bundle_ref must start with refs/verlock/" >&2
+                exit 2
+                ;;
+            esac
+            args+=(--bundle-ref "$VERLOCK_BUNDLE_REF")
+          fi
+          case "$VERLOCK_EVENT" in
+            pull_request)
+              case "$VERLOCK_PR" in
+                ''|*[!0-9]*)
+                  echo "pull request number is missing" >&2
+                  exit 2
+                  ;;
+              esac
+              args+=(--pr "$VERLOCK_PR")
+              ;;
+            *)
+              if [[ ! "$VERLOCK_SHA" =~ ^[0-9a-f]{40}$ && ! "$VERLOCK_SHA" =~ ^[0-9a-f]{64}$ ]]; then
+                echo "sha input must be a 40 or 64 character lowercase hex commit" >&2
+                exit 2
+              fi
+              args+=(--sha "$VERLOCK_SHA")
+              ;;
+          esac
+          set +e
+          "$RUNNER_TEMP/verlock" gha-verify "${args[@]}" >"$out"
+          code=$?
+          set -e
+          if [ -s "$out" ]; then
+            cat "$out" >>"$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$code"

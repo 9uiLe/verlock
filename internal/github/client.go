@@ -4,7 +4,6 @@ package github
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -192,42 +191,12 @@ func (c *Client) defaultBranch(ctx context.Context, src *Source) error {
 }
 
 func (c *Client) policy(ctx context.Context, src *Source) error {
-	q := url.Values{"ref": {src.DefaultBranch}}
-	var body struct {
-		Type     string `json:"type"`
-		Encoding string `json:"encoding"`
-		Size     int    `json:"size"`
-		SHA      string `json:"sha"`
-		Content  string `json:"content"`
-	}
-	path := join("repos", src.Owner, src.Name, "contents", ".verlock", "policy.yaml")
-	if err := c.getJSON(ctx, path, q, &body); err != nil {
+	body, sha, err := c.contents(ctx, src.Owner, src.Name, ".verlock/policy.yaml", src.DefaultBranch)
+	if err != nil {
 		return err
 	}
-	if body.Type != "file" || body.Encoding != "base64" {
-		return errors.New("policy response is not a base64 file")
-	}
-	if !blobRE.MatchString(body.SHA) {
-		return errors.New("policy blob SHA is invalid")
-	}
-	if body.Size < 0 || body.Size > 1<<20 {
-		return errors.New("policy response has an invalid size")
-	}
-	raw := strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\r' || r == '\t' || r == ' ' {
-			return -1
-		}
-		return r
-	}, body.Content)
-	decoded, err := base64.StdEncoding.Strict().DecodeString(raw)
-	if err != nil {
-		return errors.New("policy content is not standard base64")
-	}
-	if len(decoded) != body.Size {
-		return errors.New("policy content length does not match the GitHub size field")
-	}
-	src.Policy = decoded
-	src.PolicyBlobSHA = body.SHA
+	src.Policy = body
+	src.PolicyBlobSHA = sha
 	return nil
 }
 

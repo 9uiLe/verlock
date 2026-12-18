@@ -1,0 +1,19 @@
+name: Verlock verify
+
+# Reference caller. Copy this into the adopting repository.
+# Replace the SHA below with the 40-character commit of 9uiLe/verlock you
+# have reviewed. That commit must contain .github/workflows/verify-reusable.yml.
+# The value checked in here is the parent of the change that added the
+# workflow, 06592b890a788fbe6af18150ae6b23cb208b1c42, and does not contain it yet.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: 9uiLe/verlock/.github/workflows/verify-reusable.yml@06592b890a788fbe6af18150ae6b23cb208b1c42

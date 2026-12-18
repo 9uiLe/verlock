@@ -14,6 +14,9 @@ Usage:
   verlock run --repo owner/name (--pr N | --sha SHA) --key <private.key> [flags]
   verlock daemon --key <private.key> [--socket PATH] [flags]
   verlock verify --bundle <dir> --policy <path> --trust <trusted-keys.json> [flags]
+  verlock gha-verify --repo owner/name (--pr N | --sha SHA) [flags]
+  verlock ci-plan --event pull_request|push|workflow_dispatch [flags]
+  verlock workflow-check [dir]
   verlock seatbelt-profile --kind ai|test [flags]
   verlock ai-exec -- <command> [args...]
   verlock keygen --alg ecdsa-p256|ed25519 --out <dir>
@@ -29,6 +32,13 @@ Pass --signer-bin to use the macOS Secure Enclave helper instead.
 
 verify checks a signed bundle offline. It does not query GitHub, so a pass
 does not say the pull request is currently mergeable or up to date.
+
+gha-verify is the GitHub Actions entry point. It reads the default-branch
+policy and trust file, the API changed-file list, and a refs/verlock bundle.
+It does not check out the pull request.
+
+ci-plan and workflow-check are development helpers for this repository's
+own spot-check workflow. They do not decide an attestation verdict.
 `
 
 // Main runs the CLI and returns the process exit code.
@@ -46,6 +56,12 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "verify":
 		return cmdVerify(args[1:], stdout, stderr)
+	case "gha-verify":
+		return cmdGHAVerify(args[1:], stdout, stderr)
+	case "ci-plan":
+		return cmdCIPlan(args[1:], stdout, stderr)
+	case "workflow-check":
+		return cmdWorkflowCheck(args[1:], stdout, stderr)
 	case "run":
 		return cmdRun(args[1:], stdout, stderr)
 	case "daemon":

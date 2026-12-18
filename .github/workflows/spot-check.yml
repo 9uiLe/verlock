@@ -1,0 +1,213 @@
+name: Spot check
+
+# Development CI for 9uiLe/verlock only. Adopter repositories do not run
+# this file. It is not the attestation verifier. Require the result job if
+# this check should be mandatory: a skipped full job is still a success
+# when the sampler said not to run.
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v[0-9]*"]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Run the full spot check
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spot-check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+      reason: ${{ steps.decide.outputs.reason }}
+    steps:
+      - name: Only 9uiLe/verlock
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "$REPO" != "9uiLe/verlock" ]; then
+            echo "spot-check runs only in 9uiLe/verlock" >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Decide whether to run the full check
+        id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          FORCE: ${{ inputs.force }}
+          SAMPLE_PERCENT: "20"
+        run: |
+          set -euo pipefail
+          is_sha() {
+            [[ "$1" =~ ^[0-9a-f]{40}$ || "$1" =~ ^[0-9a-f]{64}$ ]]
+          }
+          fail_closed() {
+            echo "run=true" >>"$GITHUB_OUTPUT"
+            echo "reason=fail-closed" >>"$GITHUB_OUTPUT"
+            exit 0
+          }
+          sample_sha="$SHA"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if ! is_sha "$HEAD_SHA" || ! is_sha "$BASE_SHA"; then
+              echo "pull request SHAs were not full hex; running the full check" >&2
+              fail_closed
+            fi
+            sample_sha="$HEAD_SHA"
+          fi
+          changed="$RUNNER_TEMP/changed.txt"
+          : >"$changed"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if ! git diff --name-only "$BASE_SHA" "$HEAD_SHA" >"$changed"; then
+              echo "git diff failed; running the full check" >&2
+              fail_closed
+            fi
+          elif [ "$EVENT_NAME" = "push" ] && is_sha "$BEFORE" && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            git diff --name-only "$BEFORE" "$SHA" >"$changed" || true
+          fi
+          policy_args=()
+          policy_src=""
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            policy_src="${BASE_SHA}:.verlock/policy.yaml"
+          elif [ "$EVENT_NAME" = "push" ] && is_sha "$BEFORE" && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            policy_src="${BEFORE}:.verlock/policy.yaml"
+          fi
+          if [ -n "$policy_src" ] && git cat-file -e "$policy_src" 2>/dev/null; then
+            git show "$policy_src" >"$RUNNER_TEMP/policy.yaml"
+            policy_args=(--policy "$RUNNER_TEMP/policy.yaml")
+          fi
+          force_flag=false
+          if [ "$FORCE" = "true" ]; then
+            force_flag=true
+          fi
+          go run ./cmd/verlock ci-plan \
+            --event "$EVENT_NAME" \
+            --ref "$REF" \
+            --sha "$sample_sha" \
+            --default-branch "$DEFAULT_BRANCH" \
+            --percent "$SAMPLE_PERCENT" \
+            --force="$force_flag" \
+            --changed "$changed" \
+            "${policy_args[@]}" >"$RUNNER_TEMP/decision.txt"
+          decision=$(sed -n '1p' "$RUNNER_TEMP/decision.txt" | tr -d '[:space:]')
+          reason=$(sed -n '2p' "$RUNNER_TEMP/decision.txt" | tr -d '[:space:]')
+          case "$decision" in
+            true|false) ;;
+            *)
+              echo "ci-plan returned an unexpected decision; running the full check" >&2
+              decision=true
+              reason=unparsed
+              ;;
+          esac
+          if [[ ! "$reason" =~ ^[a-z0-9-]{1,40}$ ]]; then
+            decision=true
+            reason=unparsed
+          fi
+          echo "run=$decision" >>"$GITHUB_OUTPUT"
+          echo "reason=$reason" >>"$GITHUB_OUTPUT"
+
+  full:
+    needs: gate
+    if: "needs.gate.outputs.run == 'true'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - run: go vet ./...
+      - run: go test -race ./...
+
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
+
+      - name: Workflow sanity
+        run: go run ./cmd/verlock workflow-check .
+
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+
+      - name: nix flake check
+        run: nix flake check
+
+  result:
+    needs: [gate, full]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Record the spot-check decision
+        env:
+          GATE: ${{ needs.gate.result }}
+          FULL: ${{ needs.full.result }}
+          RUN: ${{ needs.gate.outputs.run }}
+          REASON: ${{ needs.gate.outputs.reason }}
+        run: |
+          set -euo pipefail
+          if [ "$GATE" != "success" ]; then
+            echo "gate did not succeed" >&2
+            exit 1
+          fi
+          case "$RUN" in
+            true)
+              if [ "$FULL" != "success" ]; then
+                echo "full check did not succeed" >&2
+                exit 1
+              fi
+              ;;
+            false)
+              if [ "$FULL" != "skipped" ]; then
+                echo "full check should have been skipped" >&2
+                exit 1
+              fi
+              ;;
+            *)
+              echo "unexpected decision" >&2
+              exit 1
+              ;;
+          esac
+          if [[ ! "$REASON" =~ ^[a-z0-9-]{1,40}$ ]]; then
+            echo "reason token is invalid" >&2
+            exit 1
+          fi
+          {
+            echo "### Spot check"
+            echo
+            echo "Decision: \`$RUN\` (\`$REASON\`)."
+            echo
+            echo "A false decision skipped the full suite on purpose. Release tags, pushes to the default branch, sensitive paths, a forced dispatch, and about 20 percent of other commits run \`go vet\`, \`go test -race\`, \`govulncheck\`, workflow pinning checks, and \`nix flake check\`."
+          } >>"$GITHUB_STEP_SUMMARY"
