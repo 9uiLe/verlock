@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/9uiLe/verlock/internal/adapters"
+	"github.com/9uiLe/verlock/internal/commitsha"
 	"github.com/9uiLe/verlock/internal/dsse"
 	"github.com/9uiLe/verlock/internal/jsonstrict"
 	"github.com/9uiLe/verlock/internal/keys"
@@ -18,10 +19,15 @@ import (
 	"github.com/9uiLe/verlock/internal/reason"
 )
 
-// Verify checks a bundle offline. It never contacts GitHub. Report.OK is
-// false when any reason is recorded. Human review is reported separately
-// and does not by itself fail verification.
-func Verify(opt Options) *Report {
+// Verify checks a bundle offline. It never contacts GitHub. The returned
+// verdict is a closed sum: a pass, a pass that needs human review, an
+// offline pass without a change list, or a failure. Human review does not
+// by itself fail verification.
+func Verify(opt Options) Verdict {
+	return Classify(verifyReport(opt))
+}
+
+func verifyReport(opt Options) *Report {
 	rep := newReport(opt.PolicyPath)
 	c := &checker{rep: rep}
 	now := opt.Now.UTC()
@@ -72,19 +78,23 @@ func Verify(opt Options) *Report {
 		c.add(reason.R(reason.BundleUnreadable, "cannot read attestation.json ("+readKind(err)+")"))
 		return c.finish(false)
 	}
-	sealed, err := dsse.Verify(envBytes, trust, now)
+	sealed, err := VerifySignature(envBytes, trust, now)
 	if err != nil {
 		c.add(asReason(err, reason.SignatureInvalid))
 		return c.finish(false)
 	}
-	rep.KeyID = sealed.Key.KeyID
-	rep.Algorithm = sealed.Key.Algorithm
-	if sealed.PayloadType != dsse.PayloadTypeInToto {
+	if !sealed.Issued() {
+		c.add(reason.R(reason.SignatureInvalid, "signature proof was not issued"))
+		return c.finish(false)
+	}
+	rep.KeyID = sealed.Key().KeyID
+	rep.Algorithm = sealed.Key().Algorithm
+	if sealed.PayloadType() != dsse.PayloadTypeInToto {
 		c.add(reason.R(reason.PayloadType, "payloadType must be application/vnd.in-toto+json"))
 	}
 
 	var st Statement
-	if err := jsonstrict.Unmarshal(sealed.Payload, &st); err != nil {
+	if err := jsonstrict.Unmarshal(sealed.Payload(), &st); err != nil {
 		var dup *jsonstrict.DuplicateKeyError
 		if errors.As(err, &dup) {
 			c.add(reason.R(reason.DuplicateJSONKey, dup.Error()))
@@ -93,7 +103,7 @@ func Verify(opt Options) *Report {
 		}
 		return c.finish(true)
 	}
-	c.evaluate(opt, pol, digest, required, st, now)
+	c.evaluate(opt, pol, sealed, digest, required, st, now)
 	return c.finish(true)
 }
 
@@ -151,21 +161,21 @@ func (c *checker) hasCheckReason(id string) bool {
 	return false
 }
 
-func (c *checker) loadPolicy(path string) (*policy.Policy, string, bool) {
+func (c *checker) loadPolicy(path string) (policy.VerifiedPolicy, string, bool) {
 	b, err := readLimited(path, 1<<20)
 	if err != nil {
 		c.add(reason.R(reason.PolicyInvalid, "cannot read policy ("+readKind(err)+")"))
-		return nil, "", false
+		return policy.VerifiedPolicy{}, "", false
 	}
 	pol, err := policy.Parse(b)
 	if err != nil {
 		c.add(asReason(err, reason.PolicyInvalid))
-		return nil, "", false
+		return policy.VerifiedPolicy{}, "", false
 	}
 	digest, err := pol.Digest()
 	if err != nil {
 		c.add(reason.R(reason.PolicyInvalid, "cannot compute the policy digest"))
-		return nil, "", false
+		return policy.VerifiedPolicy{}, "", false
 	}
 	return pol, digest, true
 }
@@ -184,7 +194,11 @@ func (c *checker) loadTrust(path string) (*keys.TrustStore, bool) {
 	return trust, true
 }
 
-func (c *checker) evaluate(opt Options, pol *policy.Policy, digest string, required *policy.Resolution, st Statement, now time.Time) {
+func (c *checker) evaluate(opt Options, pol policy.VerifiedPolicy, sig VerifiedSignatureProof, digest string, required *policy.Resolution, st Statement, now time.Time) {
+	if !pol.Issued() || !sig.Issued() {
+		c.add(reason.R(reason.SignatureInvalid, "verification inputs were not proven"))
+		return
+	}
 	if st.Type != StatementType {
 		c.add(reason.R(reason.StatementType, "statement _type must be https://in-toto.io/Statement/v1"))
 	}
@@ -204,24 +218,39 @@ func (c *checker) evaluate(opt Options, pol *policy.Policy, digest string, requi
 	}
 	c.rep.CommitSHA = st.Predicate.Target.CommitSHA
 	c.rep.BaseSHA = st.Predicate.Target.BaseSHA
-	if !shaRE.MatchString(st.Predicate.Target.CommitSHA) {
-		c.add(reason.R(reason.MetadataInvalid, "commitSHA must be 64 lowercase hex characters"))
+	if !commitsha.Valid(st.Predicate.Target.CommitSHA) {
+		c.add(reason.R(reason.MetadataInvalid, "commitSHA must be 40 or 64 lowercase hex characters"))
 	} else if opt.ExpectedCommit != "" && !same(opt.ExpectedCommit, st.Predicate.Target.CommitSHA) {
 		c.add(reason.R(reason.CommitSHA, "commit SHA does not match the expected value"))
 	}
-	if opt.ExpectedCommit != "" && !shaRE.MatchString(opt.ExpectedCommit) {
-		c.add(reason.R(reason.CommitSHA, "expected commit SHA must be 64 lowercase hex characters"))
+	if opt.ExpectedCommit != "" && !commitsha.Valid(opt.ExpectedCommit) {
+		c.add(reason.R(reason.CommitSHA, "expected commit SHA must be 40 or 64 lowercase hex characters"))
 	}
-	if !shaRE.MatchString(st.Predicate.Target.BaseSHA) {
-		c.add(reason.R(reason.MetadataInvalid, "baseSHA must be 64 lowercase hex characters"))
+	if !commitsha.Valid(st.Predicate.Target.BaseSHA) {
+		c.add(reason.R(reason.MetadataInvalid, "baseSHA must be 40 or 64 lowercase hex characters"))
 	} else if opt.ExpectedBase != "" && !same(opt.ExpectedBase, st.Predicate.Target.BaseSHA) {
 		c.add(reason.R(reason.BaseSHA, "base SHA does not match the expected value"))
 	}
-	if opt.ExpectedBase != "" && !shaRE.MatchString(opt.ExpectedBase) {
-		c.add(reason.R(reason.BaseSHA, "expected base SHA must be 64 lowercase hex characters"))
+	if opt.ExpectedBase != "" && !commitsha.Valid(opt.ExpectedBase) {
+		c.add(reason.R(reason.BaseSHA, "expected base SHA must be 40 or 64 lowercase hex characters"))
 	}
 	if !same(st.Predicate.Policy.Digest, digest) {
 		c.add(reason.R(reason.PolicyDigest, "policy digest does not match the signed predicate"))
+	}
+	if st.Predicate.Policy.BlobSHA != "" && !blobSHARe.MatchString(st.Predicate.Policy.BlobSHA) {
+		c.add(reason.R(reason.MetadataInvalid, "policy blob SHA must be 40 or 64 lowercase hex characters"))
+	} else {
+		c.rep.PolicyBlobSHA = st.Predicate.Policy.BlobSHA
+	}
+	if st.Predicate.Attempts != nil {
+		if err := st.Predicate.Attempts.Validate(); err != nil {
+			c.add(asReason(err, reason.MetadataInvalid))
+		} else {
+			c.rep.Attempts = st.Predicate.Attempts
+			if summary := st.Predicate.Attempts.Summary(); summary != "" {
+				c.rep.Notes = append(c.rep.Notes, summary)
+			}
+		}
 	}
 	started, sOK := parseStamp(st.Predicate.Timestamps.StartedAt)
 	finished, fOK := parseStamp(st.Predicate.Timestamps.FinishedAt)
@@ -237,13 +266,22 @@ func (c *checker) evaluate(opt Options, pol *policy.Policy, digest string, requi
 		}
 	}
 
+	artifactSubs := st.Subject
+	if len(st.Subject) > 0 && st.Subject[0].Name == GitCommitName {
+		c.checkGitCommitSubject(st.Subject[0], st.Predicate.Target.CommitSHA)
+		artifactSubs = st.Subject[1:]
+	}
 	subjects := map[string]string{}
-	for _, sub := range st.Subject {
+	for _, sub := range artifactSubs {
+		if sub.Name == GitCommitName {
+			c.add(reason.R(reason.ArtifactSet, "gitCommit subject must be subject[0]"))
+			continue
+		}
 		if _, dup := subjects[sub.Name]; dup {
 			c.add(reason.R(reason.ArtifactSet, "duplicate subject "+sub.Name))
 			continue
 		}
-		if !shaRE.MatchString(sub.Digest.SHA256) {
+		if sub.Digest.SHA1 != "" || !shaRE.MatchString(sub.Digest.SHA256) {
 			c.add(reason.R(reason.ArtifactDigest, "subject digest is not lowercase sha256 hex"))
 			continue
 		}
@@ -316,6 +354,26 @@ func (c *checker) evaluate(opt Options, pol *policy.Policy, digest string, requi
 	}
 	if len(subjects) != len(used) {
 		c.add(reason.R(reason.ArtifactSet, "subject set does not match the check artifacts"))
+	}
+}
+
+func (c *checker) checkGitCommitSubject(sub Subject, commit string) {
+	alg, ok := commitsha.Algorithm(commit)
+	if !ok {
+		c.add(reason.R(reason.MetadataInvalid, "gitCommit subject does not match commitSHA"))
+		return
+	}
+	switch alg {
+	case "sha1":
+		if sub.Digest.SHA256 != "" || !same(sub.Digest.SHA1, commit) {
+			c.add(reason.R(reason.MetadataInvalid, "gitCommit subject digest must be sha1 of the 40-character commit SHA"))
+		}
+	case "sha256":
+		if sub.Digest.SHA1 != "" || !same(sub.Digest.SHA256, commit) {
+			c.add(reason.R(reason.MetadataInvalid, "gitCommit subject digest must be sha256 of the 64-character commit SHA"))
+		}
+	default:
+		c.add(reason.R(reason.MetadataInvalid, "gitCommit subject does not match commitSHA"))
 	}
 }
 

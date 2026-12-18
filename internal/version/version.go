@@ -1,4 +1,4 @@
-// Package version is the Step 1 verifier release string.
+// Package version is the verlock CLI release string.
 package version
 
 // Version is the verlock CLI version reported by `verlock version`.

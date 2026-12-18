@@ -1,6 +1,11 @@
 package policy
 
-import "strings"
+import (
+	"strings"
+	"unicode/utf8"
+
+	"github.com/9uiLe/verlock/internal/reason"
+)
 
 // Match reports whether a policy glob matches a repository-relative path.
 //
@@ -56,6 +61,19 @@ func ValidateGlob(pattern string) error {
 		if len([]rune(s)) > 256 {
 			return errGlob("glob segment is too long")
 		}
+	}
+	return nil
+}
+
+// ValidRepoPath reports whether p is a relative repository path the
+// policy matcher accepts. Absolute paths, empty segments, and ".." are
+// rejected.
+func ValidRepoPath(p string) error {
+	if !utf8.ValidString(p) {
+		return reason.E(reason.ChangedFiles, "path is not valid UTF-8")
+	}
+	if err := validateRel(p); err != nil {
+		return reason.Ef(reason.ChangedFiles, "illegal path %q", p)
 	}
 	return nil
 }

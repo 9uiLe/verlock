@@ -41,8 +41,12 @@ func EscapeUntrusted(s string) string {
 	return strings.ReplaceAll(out, "](", "] (")
 }
 
-// JSON renders the machine-readable report.
-func JSON(rep *attest.Report) ([]byte, error) {
+// JSON renders the machine-readable report for one verdict.
+func JSON(v attest.Verdict) ([]byte, error) {
+	return jsonReport(reportOf(v))
+}
+
+func jsonReport(rep *attest.Report) ([]byte, error) {
 	b, err := json.MarshalIndent(rep, "", "  ")
 	if err != nil {
 		return nil, err
@@ -50,8 +54,27 @@ func JSON(rep *attest.Report) ([]byte, error) {
 	return append(b, '\n'), nil
 }
 
-// Text renders a plain-text summary.
-func Text(rep *attest.Report) string {
+// Text renders a plain-text summary. Every verdict has its own method so
+// a new outcome cannot reuse a pass line by accident.
+func Text(v attest.Verdict) string {
+	return attest.MatchVerdict(v, textHandler{})
+}
+
+type textHandler struct{}
+
+func (textHandler) VerifiedPass(v attest.VerifiedPass) string { return textOf(v.Report()) }
+func (textHandler) VerifiedNeedsHumanReview(v attest.VerifiedNeedsHumanReview) string {
+	return textOf(v.Report())
+}
+func (textHandler) FailedVerification(v attest.FailedVerification) string {
+	return textOf(v.Report())
+}
+func (textHandler) OfflineVerified(v attest.OfflineVerified) string { return textOf(v.Report()) }
+
+func textOf(rep *attest.Report) string {
+	if rep == nil {
+		return "verlock: fail\n"
+	}
 	var b strings.Builder
 	if rep.OK {
 		b.WriteString("verlock: pass\n")
@@ -116,7 +139,29 @@ func Text(rep *attest.Report) string {
 }
 
 // Markdown renders a GitHub-flavored summary. Test names and messages are escaped.
-func Markdown(rep *attest.Report) string {
+func Markdown(v attest.Verdict) string {
+	return attest.MatchVerdict(v, markdownHandler{})
+}
+
+type markdownHandler struct{}
+
+func (markdownHandler) VerifiedPass(v attest.VerifiedPass) string {
+	return markdownOf(v.Report())
+}
+func (markdownHandler) VerifiedNeedsHumanReview(v attest.VerifiedNeedsHumanReview) string {
+	return markdownOf(v.Report())
+}
+func (markdownHandler) FailedVerification(v attest.FailedVerification) string {
+	return markdownOf(v.Report())
+}
+func (markdownHandler) OfflineVerified(v attest.OfflineVerified) string {
+	return markdownOf(v.Report())
+}
+
+func markdownOf(rep *attest.Report) string {
+	if rep == nil {
+		return "## Verlock: fail\n\n"
+	}
 	var b strings.Builder
 	if rep.OK {
 		b.WriteString("## Verlock: pass\n\n")
@@ -203,6 +248,21 @@ func Markdown(rep *attest.Report) string {
 	}
 	return b.String()
 }
+
+func reportOf(v attest.Verdict) *attest.Report {
+	return attest.MatchVerdict(v, reportHandler{})
+}
+
+type reportHandler struct{}
+
+func (reportHandler) VerifiedPass(v attest.VerifiedPass) *attest.Report { return v.Report() }
+func (reportHandler) VerifiedNeedsHumanReview(v attest.VerifiedNeedsHumanReview) *attest.Report {
+	return v.Report()
+}
+func (reportHandler) FailedVerification(v attest.FailedVerification) *attest.Report {
+	return v.Report()
+}
+func (reportHandler) OfflineVerified(v attest.OfflineVerified) *attest.Report { return v.Report() }
 
 func writeHuman(b *strings.Builder, rep *attest.Report) {
 	switch {

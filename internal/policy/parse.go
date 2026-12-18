@@ -20,10 +20,11 @@ var (
 	intRE = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
 )
 
-// Parse decodes policy YAML. Duplicate keys, anchors, unknown fields, and
+// parse decodes policy YAML. Duplicate keys, anchors, unknown fields, and
 // unknown adapters are rejected. Check identity is profile/id and must be
-// unique across the whole file.
-func Parse(data []byte) (*Policy, error) {
+// unique across the whole file. Callers outside this package use Parse,
+// which returns a VerifiedPolicy.
+func parse(data []byte) (*Policy, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return nil, reason.E(reason.PolicyInvalid, "policy is empty")
 	}

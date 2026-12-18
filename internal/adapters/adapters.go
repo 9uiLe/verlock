@@ -3,7 +3,10 @@
 // bytes are inputs.
 package adapters
 
-import "github.com/9uiLe/verlock/internal/reason"
+import (
+	"github.com/9uiLe/verlock/internal/outcome"
+	"github.com/9uiLe/verlock/internal/reason"
+)
 
 const (
 	TermNormal       = "normal"
@@ -42,16 +45,8 @@ type Result struct {
 // ValidTermination reports whether the signed termination and exit code are
 // a combination this verifier understands.
 func ValidTermination(term string, code int) bool {
-	switch term {
-	case TermNormal:
-		return code >= 0 && code <= 255
-	case TermSignal:
-		return code >= 1 && code <= 127
-	case TermTimeout, TermStartFailure:
-		return code == -1
-	default:
-		return false
-	}
+	_, err := outcome.Decode(term, code)
+	return err == nil
 }
 
 func processReasons(req Request) []reason.Reason {

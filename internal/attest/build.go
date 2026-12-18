@@ -8,22 +8,26 @@ import (
 
 	"github.com/9uiLe/verlock/internal/adapters"
 	"github.com/9uiLe/verlock/internal/canonjson"
+	"github.com/9uiLe/verlock/internal/commitsha"
 	"github.com/9uiLe/verlock/internal/dsse"
 	"github.com/9uiLe/verlock/internal/keys"
 	"github.com/9uiLe/verlock/internal/policy"
 	"github.com/9uiLe/verlock/internal/reason"
 )
 
-var shaRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var (
+	shaRE     = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	blobSHARe = regexp.MustCompile(`^[0-9a-f]{40}$|^[0-9a-f]{64}$`)
+)
 
 // Build constructs a statement and the artifact files it names. Commands
-// and the policy digest come from policy, not from the caller.
+// and the policy digest come from the verified policy, not from the caller.
 func Build(in SignInput) (Statement, map[string][]byte, error) {
-	if in.Policy == nil {
-		return Statement{}, nil, reason.E(reason.PolicyInvalid, "missing policy")
+	if !in.Policy.Issued() {
+		return Statement{}, nil, reason.E(reason.PolicyInvalid, "policy was not verified")
 	}
-	if !shaRE.MatchString(in.CommitSHA) || !shaRE.MatchString(in.BaseSHA) {
-		return Statement{}, nil, reason.E(reason.MetadataInvalid, "commitSHA and baseSHA must be 64 lowercase hex characters")
+	if !commitsha.Valid(in.CommitSHA) || !commitsha.Valid(in.BaseSHA) {
+		return Statement{}, nil, reason.E(reason.MetadataInvalid, "commitSHA and baseSHA must be 40 or 64 lowercase hex characters")
 	}
 	if in.StartedAt.IsZero() || in.FinishedAt.IsZero() || in.FinishedAt.Before(in.StartedAt) {
 		return Statement{}, nil, reason.E(reason.MetadataInvalid, "run timestamps are invalid")
@@ -31,6 +35,14 @@ func Build(in SignInput) (Statement, map[string][]byte, error) {
 	digest, err := in.Policy.Digest()
 	if err != nil {
 		return Statement{}, nil, err
+	}
+	if in.PolicyBlob != "" && !blobSHARe.MatchString(in.PolicyBlob) {
+		return Statement{}, nil, reason.E(reason.MetadataInvalid, "policy blob SHA must be 40 or 64 lowercase hex characters")
+	}
+	if in.Attempts != nil {
+		if err := in.Attempts.Validate(); err != nil {
+			return Statement{}, nil, err
+		}
 	}
 	files := map[string][]byte{}
 	checks := make([]AttestCheck, 0, len(in.Observations))
@@ -80,9 +92,11 @@ func Build(in SignInput) (Statement, map[string][]byte, error) {
 		checks = []AttestCheck{}
 	}
 	sort.Slice(subjects, func(i, j int) bool { return subjects[i].Name < subjects[j].Name })
-	if subjects == nil {
-		subjects = []Subject{}
+	gitSub, err := gitCommitSubject(in.CommitSHA)
+	if err != nil {
+		return Statement{}, nil, err
 	}
+	subjects = append([]Subject{gitSub}, subjects...)
 	finished := in.FinishedAt.UTC()
 	st := Statement{
 		Type:          StatementType,
@@ -91,16 +105,34 @@ func Build(in SignInput) (Statement, map[string][]byte, error) {
 		Predicate: Predicate{
 			Version: PredicateVer,
 			Target:  Target{CommitSHA: in.CommitSHA, BaseSHA: in.BaseSHA},
-			Policy:  PolicyRef{Digest: digest},
+			Policy:  PolicyRef{Digest: digest, BlobSHA: in.PolicyBlob},
 			Timestamps: Timestamps{
 				StartedAt:  FormatTime(in.StartedAt),
 				FinishedAt: FormatTime(finished),
 				ExpiresAt:  FormatTime(finished.Add(MaxValidity)),
 			},
-			Checks: checks,
+			Checks:   checks,
+			Attempts: in.Attempts,
 		},
 	}
 	return st, files, nil
+}
+
+func gitCommitSubject(sha string) (Subject, error) {
+	alg, ok := commitsha.Algorithm(sha)
+	if !ok {
+		return Subject{}, reason.E(reason.MetadataInvalid, "commitSHA and baseSHA must be 40 or 64 lowercase hex characters")
+	}
+	d := Digest{}
+	switch alg {
+	case "sha1":
+		d.SHA1 = sha
+	case "sha256":
+		d.SHA256 = sha
+	default:
+		return Subject{}, reason.E(reason.MetadataInvalid, "commitSHA and baseSHA must be 40 or 64 lowercase hex characters")
+	}
+	return Subject{Name: GitCommitName, Digest: d}, nil
 }
 
 func artifactsFor(pol policy.Check, obs Observation) ([]Artifact, map[string][]byte, error) {

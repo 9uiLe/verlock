@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/9uiLe/verlock/internal/adapters"
+	"github.com/9uiLe/verlock/internal/attempt"
 	"github.com/9uiLe/verlock/internal/policy"
 	"github.com/9uiLe/verlock/internal/reason"
 	"github.com/9uiLe/verlock/internal/version"
@@ -36,15 +37,22 @@ type Statement struct {
 	Predicate     Predicate `json:"predicate"`
 }
 
-// Subject is one hashed artifact name.
+// GitCommitName is the in-toto subject that names the attested commit.
+// It is subject[0]. Its digest algorithm is sha1 for a 40-character Git
+// SHA and sha256 for a 64-character Git SHA.
+const GitCommitName = "gitCommit"
+
+// Subject is one hashed name. Artifact subjects use sha256. The git commit
+// subject uses sha1 or sha256, matching the commit id length.
 type Subject struct {
 	Name   string `json:"name"`
 	Digest Digest `json:"digest"`
 }
 
-// Digest holds the hex SHA-256 of an artifact.
+// Digest is an in-toto digest map. Empty algorithms are omitted.
 type Digest struct {
-	SHA256 string `json:"sha256"`
+	SHA1   string `json:"sha1,omitempty"`
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // Predicate is the signed Verlock claim.
@@ -54,6 +62,9 @@ type Predicate struct {
 	Policy     PolicyRef     `json:"policy"`
 	Timestamps Timestamps    `json:"timestamps"`
 	Checks     []AttestCheck `json:"checks"`
+	// Attempts is the local runner's history. Step 1 fixtures omit it.
+	// The verifier displays it and still judges the artifacts itself.
+	Attempts *attempt.Log `json:"attempts,omitempty"`
 }
 
 // Target identifies the git commits the bundle claims to cover.
@@ -63,8 +74,11 @@ type Target struct {
 }
 
 // PolicyRef is the digest of the canonical policy JSON.
+// BlobSHA is the Git blob id of the default-branch policy, when the
+// local runner fetched it. The offline verifier does not re-fetch it.
 type PolicyRef struct {
-	Digest string `json:"digest"`
+	Digest  string `json:"digest"`
+	BlobSHA string `json:"blobSHA,omitempty"`
 }
 
 // Timestamps bounds the signed run. expiresAt is at most 30 minutes after finishedAt.
@@ -99,20 +113,23 @@ type Artifact struct {
 
 // Report is the verifier's result. OK is true only when Reasons is empty.
 type Report struct {
-	OK           bool            `json:"ok"`
-	Verifier     string          `json:"verifier"`
-	Notice       string          `json:"notice"`
-	Notes        []string        `json:"notes"`
-	CommitSHA    string          `json:"commitSHA,omitempty"`
-	BaseSHA      string          `json:"baseSHA,omitempty"`
-	PolicyDigest string          `json:"policyDigest,omitempty"`
-	PolicyPath   string          `json:"policyPath,omitempty"`
-	KeyID        string          `json:"keyID,omitempty"`
-	Algorithm    string          `json:"algorithm,omitempty"`
-	Reasons      []reason.Reason `json:"reasons"`
-	Checks       []CheckResult   `json:"checks"`
-	HumanReview  HumanReview     `json:"humanReview"`
-	Profiles     []string        `json:"profiles"`
+	OK            bool            `json:"ok"`
+	Verifier      string          `json:"verifier"`
+	Notice        string          `json:"notice"`
+	Notes         []string        `json:"notes"`
+	CommitSHA     string          `json:"commitSHA,omitempty"`
+	BaseSHA       string          `json:"baseSHA,omitempty"`
+	PolicyDigest  string          `json:"policyDigest,omitempty"`
+	PolicyPath    string          `json:"policyPath,omitempty"`
+	KeyID         string          `json:"keyID,omitempty"`
+	Algorithm     string          `json:"algorithm,omitempty"`
+	Reasons       []reason.Reason `json:"reasons"`
+	Checks        []CheckResult   `json:"checks"`
+	HumanReview   HumanReview     `json:"humanReview"`
+	Profiles      []string        `json:"profiles"`
+	Verdict       string          `json:"verdict,omitempty"`
+	Attempts      *attempt.Log    `json:"attempts,omitempty"`
+	PolicyBlobSHA string          `json:"policyBlobSHA,omitempty"`
 }
 
 // CheckResult is one check row in the report.
@@ -158,13 +175,16 @@ type Observation struct {
 }
 
 // SignInput is everything the test signer needs. It does not run commands.
+// Policy must be a value Parse issued. Attempts is set by the local runner.
 type SignInput struct {
-	Policy       *policy.Policy
+	Policy       policy.VerifiedPolicy
 	CommitSHA    string
 	BaseSHA      string
 	StartedAt    time.Time
 	FinishedAt   time.Time
 	Observations []Observation
+	Attempts     *attempt.Log
+	PolicyBlob   string
 }
 
 func newReport(policyPath string) *Report {

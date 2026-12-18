@@ -8,16 +8,24 @@ import (
 	"github.com/9uiLe/verlock/internal/version"
 )
 
-const rootUsage = `verlock ` + version.Version + ` — offline attestation verifier
+const rootUsage = `verlock ` + version.Version + ` — local attestation runner and offline verifier
 
 Usage:
+  verlock run --repo owner/name (--pr N | --sha SHA) --key <private.key> [flags]
+  verlock daemon --key <private.key> [--socket PATH] [flags]
   verlock verify --bundle <dir> --policy <path> --trust <trusted-keys.json> [flags]
+  verlock seatbelt-profile --kind ai|test [flags]
+  verlock ai-exec -- <command> [args...]
   verlock keygen --alg ecdsa-p256|ed25519 --out <dir>
   verlock sign --key <private.key> --policy <path> --run <run.json> --out <dir> [flags]
   verlock version
 
-keygen and sign write software test keys. They are not Secure Enclave keys
-and must not be used as a production Mac signing key.
+run fetches the pull request or commit from the GitHub API, executes the
+commands in the default-branch policy, and writes a signed bundle.
+daemon accepts only {"repo","pr"} or {"repo","sha"} on a Unix socket.
+
+keygen and sign write software test keys. They are not Secure Enclave keys.
+Pass --signer-bin to use the macOS Secure Enclave helper instead.
 
 verify checks a signed bundle offline. It does not query GitHub, so a pass
 does not say the pull request is currently mergeable or up to date.
@@ -38,6 +46,14 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "verify":
 		return cmdVerify(args[1:], stdout, stderr)
+	case "run":
+		return cmdRun(args[1:], stdout, stderr)
+	case "daemon":
+		return cmdDaemon(args[1:], stdout, stderr)
+	case "seatbelt-profile":
+		return cmdSeatbeltProfile(args[1:], stdout, stderr)
+	case "ai-exec":
+		return cmdAIExec(args[1:], stdout, stderr)
 	case "keygen":
 		return cmdKeygen(args[1:], stdout, stderr)
 	case "sign":
