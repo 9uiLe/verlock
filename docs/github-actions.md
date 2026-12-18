@@ -22,7 +22,7 @@ verlock run \
 
 The remote URL must not contain a token. For a commit with no pull request, publish `refs/verlock/sha-<SHA>` and pass `--sha`. The ref is replaced. It is not a branch reviewers merge.
 
-4. Copy [`examples/workflows/verlock-verify.yml`](../examples/workflows/verlock-verify.yml) into the adopting repository as `.github/workflows/verlock-verify.yml`. Replace the `uses` SHA with the 40-character commit of `9uiLe/verlock` you have reviewed. That commit must contain `.github/workflows/verify-reusable.yml`. The SHA in the example is the parent of the change that added the workflow, so update it before relying on it.
+4. Copy [`examples/workflows/verlock-verify.yml`](../examples/workflows/verlock-verify.yml) into the adopting repository as `.github/workflows/verlock-verify.yml`. Replace the `uses` SHA with the 40-character commit of `9uiLe/verlock` you have reviewed. That commit must contain `.github/workflows/verify-reusable.yml`. The example pins `669c309e9c562d0b4e51a59da2b9ea388e4bc60c`, the commit that added the workflow. A squash merge does not keep that SHA, so replace it with the merge commit before relying on it.
 
 The called workflow checks out that same commit (`job.workflow_sha` of `9uiLe/verlock`), builds `verlock`, and runs `verlock gha-verify`. One pin covers the workflow text and the binary. A second input cannot point the binary at a different commit.
 
