@@ -246,7 +246,10 @@ func mustParse(t *testing.T, s string) *Policy {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return p
+	if p.p == nil {
+		t.Fatal("parse did not issue a policy")
+	}
+	return p.p
 }
 
 func ids(checks []Check) string {

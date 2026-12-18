@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/9uiLe/verlock/internal/adapters"
+	"github.com/9uiLe/verlock/internal/attempt"
 	"github.com/9uiLe/verlock/internal/policy"
 	"github.com/9uiLe/verlock/internal/reason"
 	"github.com/9uiLe/verlock/internal/version"
@@ -54,6 +55,9 @@ type Predicate struct {
 	Policy     PolicyRef     `json:"policy"`
 	Timestamps Timestamps    `json:"timestamps"`
 	Checks     []AttestCheck `json:"checks"`
+	// Attempts is the local runner's history. Step 1 fixtures omit it.
+	// The verifier displays it and still judges the artifacts itself.
+	Attempts *attempt.Log `json:"attempts,omitempty"`
 }
 
 // Target identifies the git commits the bundle claims to cover.
@@ -63,8 +67,11 @@ type Target struct {
 }
 
 // PolicyRef is the digest of the canonical policy JSON.
+// BlobSHA is the Git blob id of the default-branch policy, when the
+// local runner fetched it. The offline verifier does not re-fetch it.
 type PolicyRef struct {
-	Digest string `json:"digest"`
+	Digest  string `json:"digest"`
+	BlobSHA string `json:"blobSHA,omitempty"`
 }
 
 // Timestamps bounds the signed run. expiresAt is at most 30 minutes after finishedAt.
@@ -99,20 +106,23 @@ type Artifact struct {
 
 // Report is the verifier's result. OK is true only when Reasons is empty.
 type Report struct {
-	OK           bool            `json:"ok"`
-	Verifier     string          `json:"verifier"`
-	Notice       string          `json:"notice"`
-	Notes        []string        `json:"notes"`
-	CommitSHA    string          `json:"commitSHA,omitempty"`
-	BaseSHA      string          `json:"baseSHA,omitempty"`
-	PolicyDigest string          `json:"policyDigest,omitempty"`
-	PolicyPath   string          `json:"policyPath,omitempty"`
-	KeyID        string          `json:"keyID,omitempty"`
-	Algorithm    string          `json:"algorithm,omitempty"`
-	Reasons      []reason.Reason `json:"reasons"`
-	Checks       []CheckResult   `json:"checks"`
-	HumanReview  HumanReview     `json:"humanReview"`
-	Profiles     []string        `json:"profiles"`
+	OK            bool            `json:"ok"`
+	Verifier      string          `json:"verifier"`
+	Notice        string          `json:"notice"`
+	Notes         []string        `json:"notes"`
+	CommitSHA     string          `json:"commitSHA,omitempty"`
+	BaseSHA       string          `json:"baseSHA,omitempty"`
+	PolicyDigest  string          `json:"policyDigest,omitempty"`
+	PolicyPath    string          `json:"policyPath,omitempty"`
+	KeyID         string          `json:"keyID,omitempty"`
+	Algorithm     string          `json:"algorithm,omitempty"`
+	Reasons       []reason.Reason `json:"reasons"`
+	Checks        []CheckResult   `json:"checks"`
+	HumanReview   HumanReview     `json:"humanReview"`
+	Profiles      []string        `json:"profiles"`
+	Verdict       string          `json:"verdict,omitempty"`
+	Attempts      *attempt.Log    `json:"attempts,omitempty"`
+	PolicyBlobSHA string          `json:"policyBlobSHA,omitempty"`
 }
 
 // CheckResult is one check row in the report.
@@ -158,13 +168,16 @@ type Observation struct {
 }
 
 // SignInput is everything the test signer needs. It does not run commands.
+// Policy must be a value Parse issued. Attempts is set by the local runner.
 type SignInput struct {
-	Policy       *policy.Policy
+	Policy       policy.VerifiedPolicy
 	CommitSHA    string
 	BaseSHA      string
 	StartedAt    time.Time
 	FinishedAt   time.Time
 	Observations []Observation
+	Attempts     *attempt.Log
+	PolicyBlob   string
 }
 
 func newReport(policyPath string) *Report {

@@ -565,7 +565,7 @@ func mustDecode(t *testing.T, b64 string) []byte {
 	return dec
 }
 
-func mustPolicy(path string) *policy.Policy {
+func mustPolicy(path string) policy.VerifiedPolicy {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		panic(err)

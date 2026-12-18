@@ -78,33 +78,41 @@ branch, not the pull request. This command does not query GitHub.
 		opt.Changed = b
 		opt.HasChanged = true
 	}
-	rep := attest.Verify(opt)
-	if err := writeReport(*format, rep, stdout); err != nil {
+	verdict := attest.Verify(opt)
+	if err := writeReport(*format, verdict, stdout); err != nil {
 		fmt.Fprintf(stderr, "verlock: cannot write report: %v\n", err)
 		return 1
 	}
-	if rep.OK {
+	code := attest.MatchVerdict(verdict, exitHandler{})
+	if code == 0 {
 		fmt.Fprintln(stderr, "verlock: pass")
 		return 0
 	}
 	fmt.Fprintln(stderr, "verlock: fail")
-	return 1
+	return code
 }
 
-func writeReport(format string, rep *attest.Report, stdout io.Writer) error {
+type exitHandler struct{}
+
+func (exitHandler) VerifiedPass(attest.VerifiedPass) int                         { return 0 }
+func (exitHandler) VerifiedNeedsHumanReview(attest.VerifiedNeedsHumanReview) int { return 0 }
+func (exitHandler) OfflineVerified(attest.OfflineVerified) int                   { return 0 }
+func (exitHandler) FailedVerification(attest.FailedVerification) int             { return 1 }
+
+func writeReport(format string, verdict attest.Verdict, stdout io.Writer) error {
 	switch format {
 	case "json":
-		b, err := report.JSON(rep)
+		b, err := report.JSON(verdict)
 		if err != nil {
 			return err
 		}
 		_, err = stdout.Write(b)
 		return err
 	case "markdown":
-		_, err := io.WriteString(stdout, report.Markdown(rep))
+		_, err := io.WriteString(stdout, report.Markdown(verdict))
 		return err
 	default:
-		_, err := io.WriteString(stdout, report.Text(rep))
+		_, err := io.WriteString(stdout, report.Text(verdict))
 		return err
 	}
 }

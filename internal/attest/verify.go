@@ -18,10 +18,15 @@ import (
 	"github.com/9uiLe/verlock/internal/reason"
 )
 
-// Verify checks a bundle offline. It never contacts GitHub. Report.OK is
-// false when any reason is recorded. Human review is reported separately
-// and does not by itself fail verification.
-func Verify(opt Options) *Report {
+// Verify checks a bundle offline. It never contacts GitHub. The returned
+// verdict is a closed sum: a pass, a pass that needs human review, an
+// offline pass without a change list, or a failure. Human review does not
+// by itself fail verification.
+func Verify(opt Options) Verdict {
+	return Classify(verifyReport(opt))
+}
+
+func verifyReport(opt Options) *Report {
 	rep := newReport(opt.PolicyPath)
 	c := &checker{rep: rep}
 	now := opt.Now.UTC()
@@ -72,19 +77,23 @@ func Verify(opt Options) *Report {
 		c.add(reason.R(reason.BundleUnreadable, "cannot read attestation.json ("+readKind(err)+")"))
 		return c.finish(false)
 	}
-	sealed, err := dsse.Verify(envBytes, trust, now)
+	sealed, err := VerifySignature(envBytes, trust, now)
 	if err != nil {
 		c.add(asReason(err, reason.SignatureInvalid))
 		return c.finish(false)
 	}
-	rep.KeyID = sealed.Key.KeyID
-	rep.Algorithm = sealed.Key.Algorithm
-	if sealed.PayloadType != dsse.PayloadTypeInToto {
+	if !sealed.Issued() {
+		c.add(reason.R(reason.SignatureInvalid, "signature proof was not issued"))
+		return c.finish(false)
+	}
+	rep.KeyID = sealed.Key().KeyID
+	rep.Algorithm = sealed.Key().Algorithm
+	if sealed.PayloadType() != dsse.PayloadTypeInToto {
 		c.add(reason.R(reason.PayloadType, "payloadType must be application/vnd.in-toto+json"))
 	}
 
 	var st Statement
-	if err := jsonstrict.Unmarshal(sealed.Payload, &st); err != nil {
+	if err := jsonstrict.Unmarshal(sealed.Payload(), &st); err != nil {
 		var dup *jsonstrict.DuplicateKeyError
 		if errors.As(err, &dup) {
 			c.add(reason.R(reason.DuplicateJSONKey, dup.Error()))
@@ -93,7 +102,7 @@ func Verify(opt Options) *Report {
 		}
 		return c.finish(true)
 	}
-	c.evaluate(opt, pol, digest, required, st, now)
+	c.evaluate(opt, pol, sealed, digest, required, st, now)
 	return c.finish(true)
 }
 
@@ -151,21 +160,21 @@ func (c *checker) hasCheckReason(id string) bool {
 	return false
 }
 
-func (c *checker) loadPolicy(path string) (*policy.Policy, string, bool) {
+func (c *checker) loadPolicy(path string) (policy.VerifiedPolicy, string, bool) {
 	b, err := readLimited(path, 1<<20)
 	if err != nil {
 		c.add(reason.R(reason.PolicyInvalid, "cannot read policy ("+readKind(err)+")"))
-		return nil, "", false
+		return policy.VerifiedPolicy{}, "", false
 	}
 	pol, err := policy.Parse(b)
 	if err != nil {
 		c.add(asReason(err, reason.PolicyInvalid))
-		return nil, "", false
+		return policy.VerifiedPolicy{}, "", false
 	}
 	digest, err := pol.Digest()
 	if err != nil {
 		c.add(reason.R(reason.PolicyInvalid, "cannot compute the policy digest"))
-		return nil, "", false
+		return policy.VerifiedPolicy{}, "", false
 	}
 	return pol, digest, true
 }
@@ -184,7 +193,11 @@ func (c *checker) loadTrust(path string) (*keys.TrustStore, bool) {
 	return trust, true
 }
 
-func (c *checker) evaluate(opt Options, pol *policy.Policy, digest string, required *policy.Resolution, st Statement, now time.Time) {
+func (c *checker) evaluate(opt Options, pol policy.VerifiedPolicy, sig VerifiedSignatureProof, digest string, required *policy.Resolution, st Statement, now time.Time) {
+	if !pol.Issued() || !sig.Issued() {
+		c.add(reason.R(reason.SignatureInvalid, "verification inputs were not proven"))
+		return
+	}
 	if st.Type != StatementType {
 		c.add(reason.R(reason.StatementType, "statement _type must be https://in-toto.io/Statement/v1"))
 	}
@@ -222,6 +235,21 @@ func (c *checker) evaluate(opt Options, pol *policy.Policy, digest string, requi
 	}
 	if !same(st.Predicate.Policy.Digest, digest) {
 		c.add(reason.R(reason.PolicyDigest, "policy digest does not match the signed predicate"))
+	}
+	if st.Predicate.Policy.BlobSHA != "" && !blobSHARe.MatchString(st.Predicate.Policy.BlobSHA) {
+		c.add(reason.R(reason.MetadataInvalid, "policy blob SHA must be 40 or 64 lowercase hex characters"))
+	} else {
+		c.rep.PolicyBlobSHA = st.Predicate.Policy.BlobSHA
+	}
+	if st.Predicate.Attempts != nil {
+		if err := st.Predicate.Attempts.Validate(); err != nil {
+			c.add(asReason(err, reason.MetadataInvalid))
+		} else {
+			c.rep.Attempts = st.Predicate.Attempts
+			if summary := st.Predicate.Attempts.Summary(); summary != "" {
+				c.rep.Notes = append(c.rep.Notes, summary)
+			}
+		}
 	}
 	started, sOK := parseStamp(st.Predicate.Timestamps.StartedAt)
 	finished, fOK := parseStamp(st.Predicate.Timestamps.FinishedAt)

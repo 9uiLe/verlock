@@ -44,7 +44,7 @@ func TestMarkdownIncludesEscapedExcerpt(t *testing.T) {
 			Path: ".github/workflows/ci.yml", Pattern: ".github/**",
 		}}},
 	}
-	md := Markdown(rep)
+	md := Markdown(attest.Classify(rep))
 	if strings.Contains(md, "<script>") || strings.Contains(md, "](https://evil.example)") {
 		t.Fatal(md)
 	}

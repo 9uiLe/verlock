@@ -12,6 +12,8 @@ Signature forgery, a swapped or truncated report, path escape from a bundle, XML
 
 ## Dependencies
 
-The Go module depends on `gopkg.in/yaml.v3` v3.0.1 only. Development tools, including `govulncheck`, come from the Nix shell in `flake.nix` and are not linked into the `verlock` binary. CI runs `go vet`, `go test -race`, and `govulncheck ./...` on the Go version in `go.mod`.
+The Go module depends on `gopkg.in/yaml.v3` v3.0.1 only. The runner, daemon, Seatbelt generator, and software signer are in that module. The Swift Secure Enclave helper is a separate program and is not linked into the Linux binary. Development tools, including `govulncheck`, come from the Nix shell in `flake.nix` and are not linked into the `verlock` binary. CI runs `go vet`, `go test -race`, and `govulncheck ./...` on the Go version in `go.mod`.
 
-`govulncheck` v1.11.0 on Go 1.26.10 reports no vulnerabilities in code this module calls. That release still contains standard-library fixes that landed in later 1.26 patch releases; those symbols are not reachable from Verlock. The toolchain moves when `flake.lock` moves.
+The daemon's GitHub token stays in the daemon process. Socket requests cannot set it, and check processes do not receive it. A publish URL with embedded userinfo is rejected.
+
+`go.mod` selects Go 1.26.12 so `govulncheck` v1.11.0 does not report the `net/http` findings that are reachable from the GitHub client on Go 1.26.10. The Nix pin stays on nixos-26.05 for the four-system shell; CI installs the `go.mod` version.

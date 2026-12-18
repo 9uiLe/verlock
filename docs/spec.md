@@ -329,3 +329,66 @@ The workflow that verifies a pull request should:
 5. Treat exit 1 as a failed check. If the summary says human review is required, the repository's own review rules decide whether that blocks merge.
 
 Spot checks and full CI for release or high-risk changes stay the operator's policy. They are not part of this verifier.
+
+## 9. Verdicts
+
+`verlock verify` classifies the report as exactly one of:
+
+| Verdict | When | Exit |
+| --- | --- | --- |
+| `verified-pass` | Signature and content passed, changed files were evaluated, and no sensitive path matched. | 0 |
+| `verified-needs-human-review` | The same, and at least one changed path matched `sensitivePaths`. | 0 |
+| `offline-verified` | Signature and included checks passed, and changed files were not supplied. | 0 |
+| `failed-verification` | The signature or the bundle content was rejected. | 1 |
+
+Text, Markdown, JSON, and the process exit code each handle every verdict. A new verdict is a compile error in those handlers. Human review never hides a failed verification.
+
+## 10. Attempt history
+
+A bundle produced by `verlock run` may include `predicate.attempts`:
+
+| Field | Rule |
+| --- | --- |
+| `scope` | `pr` or `sha`. |
+| `repo` | `owner/name`. |
+| `pullRequest` | Required for `pr`, absent for `sha`. |
+| `commitSHA` | The run's head, or empty when the commit was not known. |
+| `count` | Total attempts, including ones dropped from `history`. |
+| `failures` | Attempts that failed, errored, or were still `running` when a later attempt started. |
+| `history` | At most 64 recent entries. Each finished entry has RFC3339 timestamps and outcome `passed`, `failed`, `error`, or `running`. |
+
+Missing `attempts` is valid (Step 1 fixtures). A present object that fails the rules is `metadata-invalid`. The counts are signed observations. The verifier prints them and does not treat them as the pass/fail bit.
+
+`policy.blobSHA`, when present, is the Git blob id of the default-branch policy (40 or 64 lowercase hex). The offline verifier does not re-fetch it.
+
+## 11. Local runner
+
+`verlock run --repo owner/name` takes `--pr N` or `--sha` (64 lowercase hex), not both. It calls the GitHub API, never a local checkout:
+
+1. Default branch, pull request head and base, or a three-dot compare against the default branch.
+2. Changed paths, including a rename's old path. A compare that returns 300 files fails closed.
+3. `.verlock/policy.yaml` on the default branch, with the blob SHA.
+4. `GET /repos/{owner}/{repo}/tarball/{sha}`.
+
+Extraction rejects absolute paths, `..`, hard links, special files, symlinks whose target leaves the tree, archives over 256 MiB compressed, 1 GiB uncompressed, or 100000 entries, and files over 64 MiB. GitHub's single top-level directory is removed. Setuid bits are not kept.
+
+Resolved policy commands run with `exec.Command` argv. There is no shell. The environment is an allowlist: `PATH`, workspace `HOME`, `CFFIXED_USER_HOME`, `GRADLE_USER_HOME`, `TMPDIR`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_SYSTEM=/dev/null`, optional `DEVELOPER_DIR`, and optional `USER`. A timeout becomes `timeout` / exit `-1`. Failure to start, or captured output over 20 MiB, becomes `start-failure`. On macOS, `--seatbelt auto` or `on` prefixes the argv with `sandbox-exec -f <test profile>`.
+
+The attempt ledger lives at `~/.verlock/ledger/pr/<owner>/<name>/<n>.json` or `.../sha/<owner>/<name>/<sha>.json`. The bundle is written to `--out` or `~/.verlock/bundles/...`. `--publish-ref` must match `refs/verlock/...` and is force-updated from a fresh repository, not from the checkout under test.
+
+## 12. Daemon socket
+
+`verlock daemon` binds a Unix socket, mode `0600`. A symlink at that path is refused. One request is one JSON object, at most 4096 bytes, with no unknown fields:
+
+```json
+{"repo":"owner/name","pr":12}
+{"repo":"owner/name","sha":"<64 lowercase hex>"}
+```
+
+Exactly one of `pr` and `sha` is set. The response is `{"ok":true,"bundlePath":"...","commitSHA":"...","baseSHA":"...","keyID":"...","outcome":"passed"}` or `{"ok":false,"error":"..."}`.
+
+## 13. Seatbelt profiles
+
+`verlock seatbelt-profile` prints SBPL. Paths are absolute, control characters are rejected, and `"` and `\` are escaped inside quotes. The AI profile starts from `(allow default)` and then denies `file-read*`, `file-write*`, `file-write-create`, and `file-write-unlink` on the verlock home and, when the path is under `/Users`, on `/System/Volumes/Data` plus that path. It denies writes under `~/Library/LaunchAgents` and denies `lsopen`, `appleevent-send`, and `job-creation`. The test profile denies the `keys` directory and the control socket, including `network-outbound` and `network-bind` to the socket path.
+
+`verlock ai-exec -- command...` applies the AI profile with `sandbox-exec` on macOS and exits 2 elsewhere.

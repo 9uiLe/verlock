@@ -4,7 +4,7 @@ Verlock lets a developer run tests on their own Mac, then gives a pull request a
 
 There is no always-on verification server. GitHub Actions is the verifier.
 
-This repository is Step 1: the policy format, the attestation bundle, and the Go verifier. The Mac runner (Secure Enclave signing and Seatbelt limits) is Step 2 and is not in this tree yet.
+The Go verifier is the offline check. The local runner (`verlock run` and `verlock daemon`) fetches the pull request from the GitHub API, runs the default-branch policy, and signs the bundle. On a Mac, signing can use a non-exportable Secure Enclave key and test processes can be wrapped in Seatbelt. Linux CI runs the verifier, the runner against a mock GitHub, and the Seatbelt generator. It does not compile the Swift helper.
 
 ## What a pass means
 
@@ -48,7 +48,15 @@ flowchart LR
   gha --> summary["Job summary: pass or fail"]
 ```
 
-Step 2, not implemented here, is the Mac half: a non-exportable P-256 key in the Secure Enclave, bound to a Hardened Runtime `verlock` binary, plus lightweight macOS Seatbelt rules around AI agents and test processes. The signature encoding below is the one that helper must produce. The Linux verifier in this repository already checks that encoding.
+The Mac half is a non-exportable P-256 key in the Secure Enclave, invoked through `macos/verlock-se-signer`, plus lightweight Seatbelt rules around AI agents and test processes. The helper signs the DSSE pre-authentication encoding once with SHA-256 and emits 64-byte raw R||S. Setup is in [docs/macos-setup.md](docs/macos-setup.md).
+
+## Decision contracts
+
+Verification and execution outcomes are closed sums, not booleans. `verlock verify` returns one of `verified-pass`, `verified-needs-human-review`, `offline-verified`, or `failed-verification`. Process endings are `exited`, `timed out`, `signaled`, or `start failed`. Renderers and the exit code implement a handler method for every case, so a new outcome fails the build until each consumer names it.
+
+Facts that have already been checked are proof values minted only by the package that checked them: a parsed policy, a signature checked against the trust file, a fetched GitHub tree, and a finished local run. Later steps take those values, so an unverified blob cannot be passed in by accident. Policy matching, report evaluation, verdict selection, and Seatbelt text are pure. GitHub, tar extraction, processes, the Unix socket, the Swift helper, and bundle writes stay at the edge.
+
+A pass that needs human review still exits 0. Sensitive-path hits are reported; they are not a failed signature. `offline-verified` means the bundle's checks passed and no changed-file list was supplied, so profile selection was not evaluated.
 
 ## Verify a bundle
 
@@ -73,6 +81,36 @@ Take `--policy` and `--trust` from the base branch, not from the pull request he
 
 The full schema, digest, adapters, and reason codes are in [docs/spec.md](docs/spec.md). [`examples/policy.yaml`](examples/policy.yaml) is a valid policy.
 
+## Run checks locally
+
+`verlock run` asks the GitHub API for the pull request (or a commit compared with the default branch), the default-branch `.verlock/policy.yaml` and its blob SHA, and the target commit tarball. It does not read a local `.git` directory. The tarball is extracted with symlink and path-traversal checks. Only the policy's argv is executed, with `exec` and an explicit environment: `HOME` points at the run workspace, `CFFIXED_USER_HOME` at the real home, `GRADLE_USER_HOME` and `TMPDIR` at the workspace, and Git config is `/dev/null`. `GITHUB_TOKEN` is not passed to the check.
+
+Each attempt is recorded under `~/.verlock` and copied into the signed predicate (`attempts.count`, `attempts.failures`, and recent history). The verifier prints that history and still judges the report bytes itself. A crashed attempt is recorded as an error on the next run.
+
+```bash
+export VERLOCK_GITHUB_TOKEN=...   # or GITHUB_TOKEN; not a flag
+verlock run \
+  --repo owner/name --pr 12 \
+  --key .verlock/test-keys/private.key \
+  --out verlock-bundle
+```
+
+`--key` is the software test signer. On a Mac, omit it and pass `--signer-bin /usr/local/libexec/verlock/verlock-se-signer --signer-label release`. `--seatbelt auto` wraps checks with `sandbox-exec` on macOS and is a no-op on Linux. `--seatbelt on` fails on Linux. `--publish-ref refs/verlock/pr-12` replaces that git ref with the bundle. The remote URL must not contain a token; a token is given to Git through an askpass helper.
+
+`verlock daemon` listens on a Unix socket (default `~/.verlock/verlock.sock`, mode 0600) and accepts only `{"repo","pr"}` or `{"repo","sha"}`. Unknown fields and bodies over 4096 bytes are rejected. The client cannot choose the command, the policy path, or a pass bit.
+
+## Seatbelt
+
+`verlock seatbelt-profile --kind ai` prints a profile that allows the default action (so Xcode, simulators, Gradle, and the network keep working) and denies read, write, create, and unlink on `~/.verlock`, including the `/System/Volumes/Data/Users/...` spelling and unlinking the directory itself. It also denies writes to `~/Library/LaunchAgents`, `lsopen`, `appleevent-send`, and `job-creation`.
+
+`verlock seatbelt-profile --kind test` denies `~/.verlock/keys` and the control socket. The runner writes that profile and, on macOS, execs `sandbox-exec -f profile -- <policy argv>`.
+
+```bash
+verlock ai-exec -- cursor-agent
+```
+
+`ai-exec` requires macOS. On Linux it exits 2 without running the command.
+
 ## Test keys and fixture bundles
 
 `verlock keygen` and `verlock sign` exist so tests and demos can mint a bundle. They write an exportable software key. The files say they are not Secure Enclave keys. `sign` does not run the tests; it packages a run record and the files you point it at.
@@ -89,7 +127,7 @@ verlock sign \
 
 `run.json` names each check by its qualified id (`python/unit`), the termination (`normal`, `timeout`, `signal`, or `start-failure`), the exit code, and paths to stdout, stderr, and, when the adapter needs one, the report. See the spec for the fields.
 
-Production Mac keys are Step 2. Do not register a `keygen` private key as a repository trust key for real pull requests.
+Do not register a `keygen` private key as a repository trust key for real pull requests. Register the public key printed by `verlock-se-signer keygen` instead. See [docs/macos-setup.md](docs/macos-setup.md).
 
 ## Development
 
@@ -109,7 +147,7 @@ go test -race ./...
 govulncheck ./...
 ```
 
-`go.mod` asks for Go 1.26.10, the same toolchain as this nixpkgs pin, so `encoding/xml` and `crypto/ecdsa` include the fixes that older Go 1.22 releases lack. GitHub Actions installs that version and runs `govulncheck` v1.11.0. The only module dependency of the verifier is `gopkg.in/yaml.v3` v3.0.1 (MIT and Apache-2.0), which is the current release; see `NOTICE` and `THIRD_PARTY/yaml.v3/LICENSE`. DSSE and both signature algorithms use the Go standard library so P-256 signatures stay in raw R||S form.
+`go.mod` asks for Go 1.26.12. GitHub Actions installs that version and runs `govulncheck` v1.11.0. 1.26.10, the Go that the current nixos-26.05 pin still ships, has reachable `net/http` findings once the runner calls `http.Client`, and 1.26.12 fixes them. `nix develop` therefore may provide an older patch than CI until that pin moves; CI follows `go.mod`. The only module dependency is `gopkg.in/yaml.v3` v3.0.1 (MIT and Apache-2.0), which is the current release; see `NOTICE` and `THIRD_PARTY/yaml.v3/LICENSE`. DSSE and both signature algorithms use the Go standard library so P-256 signatures stay in raw R||S form.
 
 Vulnerability reports go to the process in [SECURITY.md](SECURITY.md).
 
