@@ -1,5 +1,7 @@
 # Security
 
+[日本語版](SECURITY.ja.md)
+
 ## Reporting a vulnerability
 
 Report a suspected vulnerability privately with a [GitHub Security Advisory](https://github.com/9uiLe/verlock/security/advisories/new). Please do not open a public issue for an unfixed vulnerability, and do not include live secrets, private keys, or customer data in the report.
