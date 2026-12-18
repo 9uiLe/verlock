@@ -46,10 +46,30 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
+      - name: Install Go 1.26.12
+        # The runner image does not cache Go 1.26.12, so actions/setup-go
+        # downloaded it and copied it into the tool cache on every job.
+        # This downloads the official go.dev archive, checks its SHA-256,
+        # and extracts it under RUNNER_TEMP. GOTOOLCHAIN=local keeps the
+        # pinned toolchain, as setup-go did.
+        run: |
+          set -euo pipefail
+          version=1.26.12
+          case "$(uname -m)" in
+            x86_64) goarch=amd64; sum=625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f ;;
+            aarch64|arm64) goarch=arm64; sum=f9d17b1a3568a74cf5ff519f43de64dd6b90460fb0fc875324b3df8aba991428 ;;
+            *) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;;
+          esac
+          archive="$RUNNER_TEMP/go${version}.linux-${goarch}.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" "https://go.dev/dl/go${version}.linux-${goarch}.tar.gz"
+          echo "$sum  $archive" | sha256sum -c -
+          dest="$RUNNER_TEMP/go-${version}"
+          rm -rf "$dest"
+          mkdir -p "$dest"
+          tar -C "$dest" --strip-components=1 -xzf "$archive"
+          echo "$dest/bin" >> "$GITHUB_PATH"
+          echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
+          "$dest/bin/go" version
 
       - name: Decide whether to run the full check
         id: decide
@@ -137,16 +157,40 @@ jobs:
     if: "needs.gate.outputs.run == 'true'"
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # ThreadSanitizer sleeps about 1s before every process exits by
+      # default. Turning the sleep off does not change race detection.
+      GORACE: atexit_sleep_ms=0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 1
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
+      - name: Install Go 1.26.12
+        # The runner image does not cache Go 1.26.12, so actions/setup-go
+        # downloaded it and copied it into the tool cache on every job.
+        # This downloads the official go.dev archive, checks its SHA-256,
+        # and extracts it under RUNNER_TEMP. GOTOOLCHAIN=local keeps the
+        # pinned toolchain, as setup-go did.
+        run: |
+          set -euo pipefail
+          version=1.26.12
+          case "$(uname -m)" in
+            x86_64) goarch=amd64; sum=625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f ;;
+            aarch64|arm64) goarch=arm64; sum=f9d17b1a3568a74cf5ff519f43de64dd6b90460fb0fc875324b3df8aba991428 ;;
+            *) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;;
+          esac
+          archive="$RUNNER_TEMP/go${version}.linux-${goarch}.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" "https://go.dev/dl/go${version}.linux-${goarch}.tar.gz"
+          echo "$sum  $archive" | sha256sum -c -
+          dest="$RUNNER_TEMP/go-${version}"
+          rm -rf "$dest"
+          mkdir -p "$dest"
+          tar -C "$dest" --strip-components=1 -xzf "$archive"
+          echo "$dest/bin" >> "$GITHUB_PATH"
+          echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
+          "$dest/bin/go" version
 
       - run: go vet ./...
       - run: go test -race ./...
