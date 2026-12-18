@@ -1,10 +1,21 @@
 # Verlock
 
+[日本語版](README.ja.md)
+
 Verlock lets a developer run tests on their own Mac, then gives a pull request a signed attestation that a lightweight Linux GitHub Actions job can check on its own. The job does not re-run the suite. It checks the signature, the policy, the commit, and the report bytes, and it prints a pass or fail a reviewer can read.
 
 There is no always-on verification server. GitHub Actions is the verifier.
 
-The Go verifier is the offline check. The local runner (`verlock run` and `verlock daemon`) fetches the pull request from the GitHub API, runs the default-branch policy, and signs the bundle. On a Mac, signing can use a non-exportable Secure Enclave key and test processes can be wrapped in Seatbelt. `verlock gha-verify` is what the reusable GitHub Actions workflow runs: default-branch policy and trust, the pull request's changed files from the API, and the bundle on `refs/verlock/pr-N`. Linux CI runs the verifier, the runner against a mock GitHub, and the Seatbelt generator. It does not compile the Swift helper.
+## Components
+
+| Component | Role |
+| --- | --- |
+| `verlock verify` | The offline check. It does not query GitHub. |
+| `verlock run`, `verlock daemon` | Local runner. `run` fetches the pull request from the GitHub API, runs the default-branch policy, and signs the bundle. `daemon` accepts the same target on a Unix socket. |
+| `macos/verlock-se-signer` | Mac signer. Uses a non-exportable Secure Enclave P-256 key. |
+| `verlock gha-verify` | What the reusable GitHub Actions workflow runs: default-branch policy and trust, the pull request's changed files from the API, and the bundle on `refs/verlock/pr-N`. |
+
+On a Mac, test processes can be wrapped in Seatbelt. Linux CI runs the verifier, the runner against a mock GitHub, and the Seatbelt generator. It does not compile the Swift helper.
 
 Guides: [verification spec](docs/spec.md), [macOS setup](docs/macos-setup.md), [GitHub Actions](docs/github-actions.md), [security reports](SECURITY.md).
 
@@ -29,9 +40,9 @@ A person or agent who can already run as the developer can still:
 
 - Interfere with shared device services such as CoreSimulator or ADB.
 - Hollow out pull-request build scripts or test code before the signed process reads them, so the report describes a different program than the one a reviewer thinks ran.
-- If they can use the signing key, lie about process termination. Step 1's `verlock keygen` / `verlock sign` keys are exportable software keys for tests. They are not a production boundary.
+- If they can use the signing key, lie about process termination. `verlock keygen` / `verlock sign` keys are exportable software keys for tests. They are not a production boundary.
 
-Random spot-check CI, and full CI for high-risk or release changes, are outside Verlock. Each repository operator decides when those run. Verlock does not replace them. This repository's own sampler is [`.github/workflows/spot-check.yml`](.github/workflows/spot-check.yml), described in [docs/github-actions.md](docs/github-actions.md). Adopter repositories do not run that workflow.
+Random spot-check CI, and full CI for high-risk or release changes, are outside Verlock. Each repository operator decides when those run. Verlock does not replace them. This repository's own sampler is [`.github/workflows/spot-check.yml`](.github/workflows/spot-check.yml), described in [docs/github-actions.md](docs/github-actions.md). The sampler is used only for verlock's own development; adopter repositories do not run that workflow.
 
 Other limits, by design:
 
@@ -50,7 +61,7 @@ flowchart LR
   job --> summary["Step summary: verified-pass, verified-needs-human-review, or failed-verification"]
 ```
 
-The Mac half is a non-exportable P-256 key in the Secure Enclave, invoked through `macos/verlock-se-signer`, plus lightweight Seatbelt rules around AI agents and test processes. The helper signs the DSSE pre-authentication encoding once with SHA-256 and emits 64-byte raw R||S. Setup is in [docs/macos-setup.md](docs/macos-setup.md). The Actions half is in [docs/github-actions.md](docs/github-actions.md). The job checks out the pinned Verlock commit, not the pull request.
+On the Mac, `macos/verlock-se-signer` signs with a non-exportable P-256 key in the Secure Enclave, and lightweight Seatbelt rules wrap AI agents and test processes. The helper signs the DSSE pre-authentication encoding once with SHA-256 and emits 64-byte raw R||S. Setup is in [docs/macos-setup.md](docs/macos-setup.md). The Actions half is in [docs/github-actions.md](docs/github-actions.md). The job checks out the pinned Verlock commit, not the pull request.
 
 ## Decision contracts
 
@@ -73,19 +84,30 @@ verlock verify \
   --format markdown
 ```
 
-Exit 0 means the bundle passed. Exit 1 means it failed; the report names reason codes. Exit 2 means the flags were wrong.
+| Exit | Meaning |
+| --- | --- |
+| 0 | Pass, including `verified-needs-human-review`, which names the sensitive paths and the attempt history. |
+| 1 | `failed-verification`. The report names reason codes. |
+| 2 | The flags were wrong. |
 
-`--format markdown` is meant for a GitHub Actions job summary. Test names and failure messages are escaped. `--format json` is the same result for machines. `--now` overrides the clock for tests; do not set it in CI.
+- `--format markdown` is for a GitHub Actions job summary. Test names and failure messages are escaped.
+- `--format json` is the same result for machines.
+- `--now` overrides the clock for tests. Do not set it in CI.
+- `--changed-files` is a file list, `git diff --name-status`, or the NUL-separated `-z` form. Renames contribute both paths. Deletions contribute the old path. Without this flag the command still checks the signature and each included check, and it says that profile selection was not evaluated.
 
-`--changed-files` is a file list, `git diff --name-status`, or the NUL-separated `-z` form. Renames contribute both paths. Deletions contribute the old path. Without this flag the command still checks the signature and each included check, and it says that profile selection was not evaluated.
-
-Take `--policy` and `--trust` from the default branch, not from the pull request head. `verlock gha-verify` does that itself. `verified-needs-human-review` exits 0 and names the sensitive paths and the attempt history. `failed-verification` exits 1.
+Take `--policy` and `--trust` from the default branch, not from the pull request head. `verlock gha-verify` does that itself.
 
 The full schema, digest, adapters, and reason codes are in [docs/spec.md](docs/spec.md). [`examples/policy.yaml`](examples/policy.yaml) is a valid policy.
 
 ## Run checks locally
 
-`verlock run` asks the GitHub API for the pull request (or a commit compared with the default branch), the default-branch `.verlock/policy.yaml` and its blob SHA, and the target commit tarball. It does not read a local `.git` directory. The tarball is extracted with symlink and path-traversal checks. Only the policy's argv is executed, with `exec` and an explicit environment: `HOME` points at the run workspace, `CFFIXED_USER_HOME` at the real home, `GRADLE_USER_HOME` and `TMPDIR` at the workspace, and Git config is `/dev/null`. `GITHUB_TOKEN` is not passed to the check.
+`verlock run` asks the GitHub API for:
+
+- the pull request, or a commit compared with the default branch
+- `.verlock/policy.yaml` on the default branch, and its blob SHA
+- the target commit tarball
+
+It does not read a local `.git` directory. The tarball is extracted with symlink and path-traversal checks. Only the policy's argv is executed, with `exec` and an explicit environment: `HOME` points at the run workspace, `CFFIXED_USER_HOME` at the real home, `GRADLE_USER_HOME` and `TMPDIR` at the workspace, and Git config is `/dev/null`. `GITHUB_TOKEN` is not passed to the check.
 
 Each attempt is recorded under `~/.verlock` and copied into the signed predicate (`attempts.count`, `attempts.failures`, and recent history). The verifier prints that history and still judges the report bytes itself. A crashed attempt is recorded as an error on the next run.
 
@@ -97,7 +119,13 @@ verlock run \
   --out verlock-bundle
 ```
 
-`--key` is the software test signer. On a Mac, omit it and pass `--signer-bin /usr/local/libexec/verlock/verlock-se-signer --signer-label release`. `--seatbelt auto` wraps checks with `sandbox-exec` on macOS and is a no-op on Linux. `--seatbelt on` fails on Linux. `--publish-ref refs/verlock/pr-12` replaces that git ref with the bundle. The remote URL must not contain a token; a token is given to Git through an askpass helper.
+| Flag or mode | Behavior |
+| --- | --- |
+| `--key` | Software test signer. |
+| `--signer-bin X --signer-label L` | External signer, used on a Mac in place of `--key`. The runner calls `X pubkey --label L` and `X sign --label L` (see `internal/cli/run.go`). Example: `--signer-bin /usr/local/libexec/verlock/verlock-se-signer --signer-label release`. |
+| `--seatbelt auto` | Wraps checks with `sandbox-exec` on macOS. No-op on Linux. |
+| `--seatbelt on` | Same wrap. Fails on Linux. |
+| `--publish-ref refs/verlock/pr-12` | Replaces that git ref with the bundle. The remote URL must not contain a token. A token is given to Git through an askpass helper. |
 
 `verlock daemon` listens on a Unix socket (default `~/.verlock/verlock.sock`, mode 0600) and accepts only `{"repo","pr"}` or `{"repo","sha"}`. Unknown fields and bodies over 4096 bytes are rejected. The client cannot choose the command, the policy path, or a pass bit.
 

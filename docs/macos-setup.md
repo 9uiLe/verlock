@@ -1,5 +1,7 @@
 # macOS Secure Enclave signer
 
+[日本語版](macos-setup.ja.md) · [English README](../README.md)
+
 `verlock-se-signer` creates a non-exportable P-256 key in the Secure Enclave and signs the DSSE pre-authentication bytes that `verlock verify` checks. The key is created with `privateKeyUsage` and without a Touch ID requirement, so later signatures do not prompt. The first `keygen` can still show a keychain prompt.
 
 Linux CI does not build this package. The sources keep the Secure Enclave calls behind `os(macOS)` so the control flow is explicit.

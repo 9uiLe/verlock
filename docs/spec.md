@@ -1,5 +1,7 @@
 # Verlock verification spec (Step 1)
 
+[日本語版](spec.ja.md) · [English README](../README.md)
+
 This document is the contract implemented by `verlock verify`. A later Mac runner must produce bundles this verifier accepts. It does not describe a hosted verification service. The verifier is a local process, normally a lightweight Linux GitHub Actions job.
 
 ## 1. Policy file
