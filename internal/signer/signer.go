@@ -296,7 +296,14 @@ func helperEnv() []string {
 	if strings.ContainsAny(path, "\n\r\x00") || path == "" {
 		path = "/usr/bin:/bin"
 	}
-	return []string{"PATH=" + path, "LANG=C"}
+	env := []string{"PATH=" + path, "LANG=C"}
+	// GORACE only configures the race detector of a Go helper, such as
+	// the test binary this package re-executes as a fake signer. The
+	// helper still gets no other variable from the parent.
+	if v, ok := os.LookupEnv("GORACE"); ok && !strings.ContainsRune(v, 0) {
+		env = append(env, "GORACE="+v)
+	}
+	return env
 }
 
 type limitWriter struct {
