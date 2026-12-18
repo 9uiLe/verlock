@@ -10,7 +10,7 @@
 
 | コンポーネント | 役割 |
 | --- | --- |
-| `verlock verify` | オフライン検査です。GitHub には問い合わせません。 |
+| `verlock verify` | オフラインの検証器です。GitHub には問い合わせません。 |
 | `verlock run`、`verlock daemon` | ローカルランナーです。`run` は GitHub API から pull request を取り、デフォルトブランチのポリシーを実行してバンドルに署名します。`daemon` は同じ対象を Unix ソケットで受けます。 |
 | `macos/verlock-se-signer` | Mac の署名器です。取り出せない Secure Enclave の P-256 鍵を使います。 |
 | `verlock gha-verify` | 再利用可能ワークフローが実行するコマンドです。デフォルトブランチのポリシーと信頼鍵ファイル、API から得た pull request の変更ファイル、`refs/verlock/pr-N` のバンドルを使います。 |
@@ -30,7 +30,7 @@ Mac では、テストプロセスを Seatbelt で包めます。Linux CI は検
 - 各検査が正常終了し、ポリシーが求める終了コード（指定がなければ 0）である。
 - レポートアダプタが成果物のバイトを読み直し、ポリシーのしきい値を満たす。バンドル内の合否フラグは見ません。
 
-このコマンドは、GitHub に問い合わせていないと必ず言います。合格は、pull request がマージできること、head が最新であること、ベースブランチが動いていないことを意味しません。
+このコマンドは、GitHub に問い合わせていないことを毎回明示します。合格は、pull request がマージできること、head が最新であること、ベースブランチが動いていないことを意味しません。
 
 ## Verlock が保証しないこと
 
@@ -65,9 +65,9 @@ Mac では、`macos/verlock-se-signer` が Secure Enclave 内の取り出せな�
 
 ## 判定の契約
 
-検証と実行の結果は、真偽値ではなく閉じた和です。`verlock verify` は `verified-pass`、`verified-needs-human-review`、`offline-verified`、`failed-verification` のいずれかです。`verlock gha-verify` はその判定か、取得できなかった結果を返します。取得できなかった結果は `failed-verification` です。プロセスの終わりは `exited`、`timed out`、`signaled`、`start failed` です。表示と終了コードは、すべての場合にハンドラを実装します。新しい結果を足すと、各消費者がそれを名指しするまでビルドが失敗します。
+検証と実行の結果は、真偽値ではなく閉じた直和型です。`verlock verify` は `verified-pass`、`verified-needs-human-review`、`offline-verified`、`failed-verification` のいずれかです。`verlock gha-verify` はその判定か、取得できなかった結果を返します。取得できなかった結果は `failed-verification` です。プロセスの終了状態は `exited`、`timed out`、`signaled`、`start failed` です。表示と終了コードは、すべての場合にハンドラを実装します。新しい結果を足すと、各消費者がそれを示すまでビルドが失敗します。
 
-すでに検査した事実は、検査したパッケージだけが発行する証明値です。解析済みポリシー、信頼鍵ファイルと照合した署名、取得した GitHub ツリー、終わったローカル実行です。後段はその値を受け取るので、未検証の塊を誤って渡せません。ポリシー照合、レポート評価、判定の選択、Seatbelt のテキストは純粋です。GitHub、tar の展開、プロセス、Unix ソケット、Swift ヘルパー、バンドルの書き込みは端に置きます。
+すでに検査した事実は、検査したパッケージだけが発行する証明値です。解析済みポリシー、信頼鍵ファイルと照合した署名、取得した GitHub ツリー、完了したローカル実行です。後段はその値を受け取るので、未検証のデータを誤って渡せません。ポリシー照合、レポート評価、判定の選択、Seatbelt のテキストは純粋です。GitHub、tar の展開、プロセス、Unix ソケット、Swift ヘルパー、バンドルの書き込みは境界に置きます。
 
 人手レビューが必要な合格の終了コードは 0 のままです。機密パスへの一致は報告します。署名の失敗ではありません。`offline-verified` は、バンドルの検査は合格し、変更ファイルの一覧が渡されなかったため、プロファイル選択を評価していないことを意味します。
 
@@ -86,9 +86,9 @@ verlock verify \
 
 | 終了コード | 意味 |
 | --- | --- |
-| 0 | 合格。機密パスと試行履歴を名指しする `verified-needs-human-review` を含む。 |
-| 1 | `failed-verification`。レポートが理由コードを示す。 |
-| 2 | フラグが不正。 |
+| 0 | 合格です。機密パスと試行履歴を示す `verified-needs-human-review` を含みます。 |
+| 1 | `failed-verification` です。レポートが理由コードを示します。 |
+| 2 | フラグが不正です。 |
 
 - `--format markdown` は GitHub Actions のジョブサマリー用です。テスト名と失敗メッセージはエスケープします。
 - `--format json` は同じ結果を機械向けに出します。
@@ -121,17 +121,17 @@ verlock run \
 
 | フラグまたはモード | 動作 |
 | --- | --- |
-| `--key` | ソフトウェアのテスト署名器。 |
-| `--signer-bin X --signer-label L` | 外部署名器。Mac で `--key` の代わりに使う。ランナーは `X pubkey --label L` と `X sign --label L` を呼ぶ（`internal/cli/run.go`）。例: `--signer-bin /usr/local/libexec/verlock/verlock-se-signer --signer-label release`。 |
-| `--seatbelt auto` | macOS では `sandbox-exec` で検査を包む。Linux では何もしない。 |
-| `--seatbelt on` | 同じ包み方。Linux では失敗する。 |
-| `--publish-ref refs/verlock/pr-12` | その git ref をバンドルで置き換える。リモート URL にトークンを含めない。トークンは askpass ヘルパー経由で Git に渡す。 |
+| `--key` | ソフトウェアのテスト用署名器です。 |
+| `--signer-bin X --signer-label L` | 外部の署名器です。Mac では `--key` の代わりに使います。ランナーは `X pubkey --label L` と `X sign --label L` を呼びます（`internal/cli/run.go`）。例は `--signer-bin /usr/local/libexec/verlock/verlock-se-signer --signer-label release` です。 |
+| `--seatbelt auto` | macOS では `sandbox-exec` で検査を包みます。Linux では何もしません。 |
+| `--seatbelt on` | 同じように包みます。Linux では失敗します。 |
+| `--publish-ref refs/verlock/pr-12` | その git ref をバンドルで置き換えます。リモート URL にトークンを含めません。トークンは askpass ヘルパー経由で Git に渡します。 |
 
 `verlock daemon` は Unix ソケット（既定は `~/.verlock/verlock.sock`、モード 0600）で待ち、`{"repo","pr"}` または `{"repo","sha"}` だけを受けます。未知のフィールドと 4096 バイトを超える本体は拒否します。クライアントはコマンド、ポリシーのパス、合格ビットを選べません。
 
 ## Seatbelt
 
-`verlock seatbelt-profile --kind ai` は、既定の動作を許すプロファイルを出します（Xcode、シミュレータ、Gradle、ネットワークはそのまま動きます）。`~/.verlock` の読み取り、書き込み、作成、削除を拒否し、`/System/Volumes/Data/Users/...` の綴りと、ディレクトリ自体の削除も含みます。`~/Library/LaunchAgents` への書き込み、`lsopen`、`appleevent-send`、`job-creation` も拒否します。
+`verlock seatbelt-profile --kind ai` は、既定の動作を許すプロファイルを出します（Xcode、シミュレータ、Gradle、ネットワークはそのまま動きます）。`~/.verlock` の読み取り、書き込み、作成、削除を拒否し、`/System/Volumes/Data/Users/...` の表記と、ディレクトリ自体の削除も含みます。`~/Library/LaunchAgents` への書き込み、`lsopen`、`appleevent-send`、`job-creation` も拒否します。
 
 `verlock seatbelt-profile --kind test` は `~/.verlock/keys` と制御ソケットを拒否します。ランナーはそのプロファイルを書き、macOS では `sandbox-exec -f profile -- <policy argv>` を exec します。
 
@@ -139,7 +139,7 @@ verlock run \
 verlock ai-exec -- cursor-agent
 ```
 
-`ai-exec` は macOS が必要です。Linux ではコマンドを実行せず終了コード 2 です。
+`ai-exec` は macOS が必要です。Linux ではコマンドを実行せず、終了コードは 2 です。
 
 ## テスト鍵とフィクスチャのバンドル
 
@@ -155,9 +155,9 @@ verlock sign \
   --out verlock-bundle
 ```
 
-`run.json` は各検査を修飾 id（`python/unit`）、終了（`normal`、`timeout`、`signal`、`start-failure`）、終了コード、stdout、stderr、アダプタが要るときはレポートへのパスで名指しします。フィールドは仕様を見てください。
+`run.json` は各検査について、修飾 id（`python/unit`）、終了状態（`normal`、`timeout`、`signal`、`start-failure`）、終了コード、stdout、stderr、アダプタが必要なときはレポートへのパスを示します。フィールドは仕様を見てください。
 
-実 pull request のリポジトリ信頼鍵として、`keygen` の秘密鍵を登録しないでください。登録するのは `verlock-se-signer keygen` が印字する公開鍵です。[docs/macos-setup.ja.md](docs/macos-setup.ja.md) を見てください。
+実 pull request のリポジトリ信頼鍵として、`keygen` の秘密鍵を登録しないでください。登録するのは `verlock-se-signer keygen` が出力する公開鍵です。[docs/macos-setup.ja.md](docs/macos-setup.ja.md) を見てください。
 
 ## 開発
 

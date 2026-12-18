@@ -80,7 +80,7 @@ profiles:
 - NUL で区切った同じレコード（`git diff --name-status -z`）
 - `old => new` または `dir/{old => new}/file` と書いたリネーム
 
-パスは `..` も制御文字もない相対 UTF-8 でなければなりません。不正なパスは失敗して閉じます（`changed-files-invalid`）。
+パスは `..` も制御文字もない相対 UTF-8 でなければなりません。不正なパスは、安全側に倒して失敗します（fail closed、`changed-files-invalid`）。
 
 ### ポリシーダイジェスト
 
@@ -103,7 +103,7 @@ Verlock の既定の機密パス一覧が変わってもダイジェストを動
 
 ## 2. 機密パス
 
-変更ファイルが渡されたとき、すべてのパスを `sensitivePaths` と照合します。一致はレポートの `humanReview.required` を立て、Markdown では "Human review required" の節を出します。それだけでは `verlock verify` は終了 1 になりません。人に見させるのはリポジトリの CODEOWNERS またはレビュー規則です。Verlock の仕事は、一致を明らかにすることです。
+変更ファイルが渡されたとき、すべてのパスを `sensitivePaths` と照合します。一致はレポートの `humanReview.required` を立て、Markdown では "Human review required" の節を出します。それだけでは `verlock verify` は終了コード 1 になりません。人が確認するよう求めるのは、リポジトリの CODEOWNERS またはレビュー規則です。Verlock の仕事は、一致を明らかにすることです。
 
 変更ファイルが渡されないとき、レポートは機密パスのレビューを評価していないと言います。差分がきれいだとは主張しません。
 
@@ -119,7 +119,7 @@ bundle/
   artifacts/checks/<profile>/<id>/stderr
 ```
 
-`attestation.json` は DSSE エンベロープです。成果物は通常ファイルでなければなりません。検証器は `O_NOFOLLOW` のあと `fstat` で開くので、シンボリックリンクはレポートを置き換えられず、検査と読み取りのあいだにファイルが上限を超えて大きくなることもできません。各ファイルは最大 20 MiB です。検証器が読むのは statement の正規名だけです（`checks/<profile>/<id>/report|stdout|stderr`）。`verlock sign` は、実行ファイルのディレクトリを出る実行記録のパスを拒否し、そこにあるシンボリックリンクも拒否します。
+`attestation.json` は DSSE エンベロープです。成果物は通常ファイルでなければなりません。検証器は `O_NOFOLLOW` のあと `fstat` で開くので、シンボリックリンクはレポートを置き換えられず、検査と読み取りのあいだにファイルが上限を超えて大きくなることもできません。各ファイルは最大 20 MiB です。検証器が読むのは statement の正規名だけです（`checks/<profile>/<id>/report|stdout|stderr`）。`verlock sign` は、実行記録ファイル（run ファイル）のディレクトリを出るパスを拒否し、そこにあるシンボリックリンクも拒否します。
 
 `verlock sign` はフィクスチャを書くものです。実行記録の終了、終了コード、ファイルをこの配置にコピーして署名します。`command` は実行しません。
 
@@ -146,7 +146,7 @@ bundle/
 }
 ```
 
-パスは実行ファイルからの相対です。`exit-code/v1` では `report` を省略します。`--changed-files` があるとき、検査 id は解決した集合と正確に一致しなければなりません。
+パスは実行記録ファイル（run ファイル）からの相対です。`exit-code/v1` では `report` を省略します。`--changed-files` があるとき、検査 id は解決した集合と正確に一致しなければなりません。
 
 ## 4. DSSE と鍵
 
@@ -214,7 +214,7 @@ predicate の版は `1` です。中身は次です。
 | --- | --- |
 | `target.commitSHA`、`target.baseSHA` | 40 または 64 の小文字 16 進。GitHub の SHA-1 オブジェクト id は 40 文字。SHA-256 の Git オブジェクト id は 64。 |
 | `policy.digest` | 第 1 節のダイジェスト。 |
-| `timestamps.startedAt`、`finishedAt`、`expiresAt` | RFC3339。`startedAt <= finishedAt < expiresAt <= finishedAt + 30 分`。 |
+| `timestamps.startedAt`、`finishedAt`、`expiresAt` | RFC3339。`startedAt <= finishedAt < expiresAt <= finishedAt + 30 minutes`。 |
 | `checks[].id` | 修飾した `profile/id`。 |
 | `checks[].adapter` | ポリシーのアダプタ。 |
 | `checks[].command` | ポリシーの argv。 |
@@ -227,7 +227,7 @@ predicate の版は `1` です。中身は次です。
 
 predicate は合否ビットも報告件数も持ちません。検証器は、渡された成果物のバイトとポリシーからそれらを計算し直します。
 
-`verlock sign` は `expiresAt` を `finishedAt` の 30 分後にします。時計が `startedAt` より 5 分以上遅れている検証器は、バンドルをメタデータとして拒否します。時計が `expiresAt` 以降なら `expired` です。
+`verlock sign` は `expiresAt` を `finishedAt` の 30 分後にします。検証器の時計が `startedAt` より 5 分を超えて遅れているときは、バンドルをメタデータ不正（`metadata-invalid`）として拒否します。検証器の時計が `expiresAt` 以降なら、結果は `expired` です。
 
 ## 6. アダプタ
 
@@ -307,7 +307,7 @@ predicate は合否ビットも報告件数も持ちません。検証器は、�
 | `extra-check` | 検査が必要な集合にない。 |
 | `duplicate-check` | 同じ検査 id が statement に二度ある。 |
 | `empty-profile-match` | プロファイルが一致せず `failOnEmptyMatch` が true。 |
-| `artifact-missing` | 名指しされた成果物がない、または通常ファイルでない。 |
+| `artifact-missing` | 指定された成果物がない、または通常ファイルでない。 |
 | `artifact-size` | ファイル長が `size` と違う、または 20 MiB を超える。 |
 | `artifact-digest` | SHA-256 が predicate または subject と違う。 |
 | `artifact-set` | 名前、役割、または subject の集合がアダプタの集合と正確に一致しない。 |
@@ -340,7 +340,7 @@ predicate は合否ビットも報告件数も持ちません。検証器は、�
 5. 第 7 節のオフライン手順を、`--expected-sha` を head SHA、`--expected-base` をベース SHA にして実行する。変更ファイル一覧は常に渡すので、成功した評価は `verified-pass` または `verified-needs-human-review` である。
 6. Markdown のサマリーを書く。ワークフローはそれを `$GITHUB_STEP_SUMMARY` に追記する。
 
-終了 1 は `failed-verification` です。取得できなかったバンドル、ポリシー、信頼ファイルを含みます。`verified-needs-human-review` は終了 0 で、機密パスと試行履歴を名指しします。それがマージを止めるかは、リポジトリのレビュー規則が決めます。
+終了コード 1 は `failed-verification` です。取得できなかったバンドル、ポリシー、信頼ファイルを含みます。`verified-needs-human-review` は終了コード 0 で、機密パスと試行履歴を示します。それがマージを止めるかは、リポジトリのレビュー規則が決めます。
 
 抜き打ちと、リリースまたは高リスクの変更向けのフル CI は、運用者の方針のままです。この検証器の一部ではありません。
 
@@ -371,28 +371,28 @@ predicate は合否ビットも報告件数も持ちません。検証器は、�
 | `failures` | 失敗、エラー、または後の試行が始まったときまだ `running` だった試行。 |
 | `history` | 直近最大 64 件。終わった各項目は RFC3339 の時刻と、結果 `passed`、`failed`、`error`、`running` を持つ。 |
 
-`attempts` が無いのは有効です（Step 1 のフィクスチャ）。あるオブジェクトが規則に合わなければ `metadata-invalid` です。件数は署名された観察です。検証器はそれを印字し、合否のビットにはしません。
+`attempts` が無いのは有効です（Step 1 のフィクスチャ）。あるオブジェクトが規則に合わなければ `metadata-invalid` です。件数は署名された観察です。検証器はそれを出力し、合否のビットにはしません。
 
 `policy.blobSHA` があるとき、それはデフォルトブランチのポリシーの Git blob id です（40 または 64 の小文字 16 進）。オフライン検証器はそれを再取得しません。
 
 ## 11. ローカルランナー
 
-`verlock run --repo owner/name` は `--pr N` または `--sha`（40 または 64 の小文字 16 進）を取り、両方は取りません。GitHub API を呼び、ローカルのチェックアウトは呼びません。
+`verlock run --repo owner/name` は `--pr N` または `--sha`（40 または 64 の小文字 16 進）を取り、両方は指定できません。呼ぶのは GitHub API であり、ローカルのチェックアウトではありません。
 
-1. デフォルトブランチ、pull request の head とベース、またはデフォルトブランチに対する三点比較。
-2. 変更パス。リネームの古いパスを含む。300 ファイルを返す compare は失敗して閉じる。
-3. デフォルトブランチの `.verlock/policy.yaml` と、その blob SHA。
-4. `GET /repos/{owner}/{repo}/tarball/{sha}`。
+1. デフォルトブランチ、pull request の head とベース、またはデフォルトブランチに対する三点比較を取得します。
+2. 変更パスを取得します。リネームの古いパスを含みます。300 ファイルを返す compare は、安全側に倒して失敗します（fail closed）。
+3. デフォルトブランチの `.verlock/policy.yaml` と、その blob SHA を取得します。
+4. `GET /repos/{owner}/{repo}/tarball/{sha}` を呼びます。
 
 展開は、絶対パス、`..`、ハードリンク、特殊ファイル、対象がツリーの外へ出るシンボリックリンク、圧縮 256 MiB 超、非圧縮 1 GiB 超、または 100000 エントリ超のアーカイブ、64 MiB 超のファイルを拒否します。GitHub の単一の最上位ディレクトリは除きます。setuid ビットは残しません。
 
-解決したポリシーコマンドは `exec.Command` の argv で実行します。シェルはありません。環境は許可リストです。`PATH`、ワークスペースの `HOME`、`CFFIXED_USER_HOME`、`GRADLE_USER_HOME`、`TMPDIR`、`GIT_CONFIG_GLOBAL=/dev/null`、`GIT_CONFIG_NOSYSTEM=1`、`GIT_CONFIG_SYSTEM=/dev/null`、任意の `DEVELOPER_DIR`、任意の `USER` です。タイムアウトは `timeout` / 終了 `-1` になります。起動の失敗、または取り込む出力が 20 MiB を超えると `start-failure` になります。macOS では `--seatbelt auto` または `on` が argv の前に `sandbox-exec -f <test profile>` を付けます。
+解決したポリシーコマンドは `exec.Command` の argv で実行します。シェルはありません。環境は許可リストです。`PATH`、ワークスペースの `HOME`、`CFFIXED_USER_HOME`、`GRADLE_USER_HOME`、`TMPDIR`、`GIT_CONFIG_GLOBAL=/dev/null`、`GIT_CONFIG_NOSYSTEM=1`、`GIT_CONFIG_SYSTEM=/dev/null`、任意の `DEVELOPER_DIR`、任意の `USER` です。タイムアウトは `timeout`、終了コードは `-1` になります。起動の失敗、または取り込む出力が 20 MiB を超えると `start-failure` になります。macOS では `--seatbelt auto` または `on` が argv の前に `sandbox-exec -f <test profile>` を付けます。
 
 試行台帳は `~/.verlock/ledger/pr/<owner>/<name>/<n>.json` または `.../sha/<owner>/<name>/<sha>.json` です。バンドルは `--out` または `~/.verlock/bundles/...` に書きます。`--publish-ref` は `refs/verlock/...` に一致しなければならず、検査中のチェックアウトからではなく、新しいリポジトリから強制更新します。
 
 ## 12. デーモンソケット
 
-`verlock daemon` は Unix ソケットをモード `0600` で束ねます。そのパスのシンボリックリンクは拒否します。1 要求は 1 つの JSON オブジェクトで、最大 4096 バイト、未知のフィールドはありません。
+`verlock daemon` は、モード `0600` の Unix ソケットに bind します。そのパスがシンボリックリンクなら拒否します。1 要求は 1 つの JSON オブジェクトで、最大 4096 バイトです。未知のフィールドは置けません。
 
 ```json
 {"repo":"owner/name","pr":12}
@@ -403,6 +403,6 @@ predicate は合否ビットも報告件数も持ちません。検証器は、�
 
 ## 13. Seatbelt プロファイル
 
-`verlock seatbelt-profile` は SBPL を印字します。パスは絶対で、制御文字は拒否し、引用符の中の `"` と `\` はエスケープします。AI プロファイルは `(allow default)` から始まり、verlock のホームに対する `file-read*`、`file-write*`、`file-write-create`、`file-write-unlink` を拒否します。パスが `/Users` の下なら、`/System/Volumes/Data` にそのパスを足したものも拒否します。`~/Library/LaunchAgents` 以下への書き込みと、`lsopen`、`appleevent-send`、`job-creation` を拒否します。テストプロファイルは `keys` ディレクトリと制御ソケットを拒否し、ソケットパスへの `network-outbound` と `network-bind` を含みます。
+`verlock seatbelt-profile` は SBPL を出力します。パスは絶対で、制御文字は拒否し、引用符の中の `"` と `\` はエスケープします。AI プロファイルは `(allow default)` から始まり、verlock のホームに対する `file-read*`、`file-write*`、`file-write-create`、`file-write-unlink` を拒否します。パスが `/Users` の下なら、`/System/Volumes/Data` にそのパスを足したものも拒否します。`~/Library/LaunchAgents` 以下への書き込みと、`lsopen`、`appleevent-send`、`job-creation` を拒否します。テストプロファイルは `keys` ディレクトリと制御ソケットを拒否し、ソケットパスへの `network-outbound` と `network-bind` を含みます。
 
-`verlock ai-exec -- command...` は macOS で AI プロファイルを `sandbox-exec` に適用し、それ以外では終了 2 です。
+`verlock ai-exec -- command...` は、macOS では AI プロファイルを `sandbox-exec` に適用し、それ以外では終了コードは 2 です。

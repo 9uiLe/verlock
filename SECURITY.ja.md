@@ -4,7 +4,7 @@
 
 ## 脆弱性の報告
 
-疑わしい脆弱性は、[GitHub Security Advisory](https://github.com/9uiLe/verlock/security/advisories/new) で非公開に報告してください。未修正の脆弱性について公開の issue を開かないでください。生きた秘密、秘密鍵、顧客データは報告に含めないでください。
+疑わしい脆弱性は、[GitHub Security Advisory](https://github.com/9uiLe/verlock/security/advisories/new) で非公開に報告してください。未修正の脆弱性について公開の issue を開かないでください。実際に使えるシークレット（秘密情報）、秘密鍵、顧客データは報告に含めないでください。
 
 影響するコミットまたは版、影響、再現に足る詳細を書いてください。
 

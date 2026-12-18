@@ -9,7 +9,7 @@ Verlock のサーバーはありません。検証者は GitHub Actions です�
 ## Verlock を導入する
 
 1. デフォルトブランチに `.verlock/policy.yaml` を置きます。[`examples/policy.yaml`](../examples/policy.yaml) は有効なファイルです。このリポジトリ自身のポリシーは [`.verlock/policy.yaml`](../.verlock/policy.yaml) で、Go ファイル、`go.mod`、`go.sum` が変わったときに `go vet ./...` と `go test -race ./...` を実行します。`failOnEmptyMatch` は false なので、文書だけの pull request の検査集合は空です。機密パスは人手を求めます。
-2. デフォルトブランチに `.verlock/trusted-keys.json` を置きます。登録するのは `verlock-se-signer keygen` が印字する公開鍵です。実 pull request に `verlock keygen` のソフトウェア鍵を登録しないでください。ファイル形式は [spec.ja.md](spec.ja.md) です。
+2. デフォルトブランチに `.verlock/trusted-keys.json` を置きます。登録するのは `verlock-se-signer keygen` が出力する公開鍵です。実 pull request に `verlock keygen` のソフトウェア鍵を登録しないでください。ファイル形式は [spec.ja.md](spec.ja.md) です。
 3. 開発者のマシンで検査を実行し、孤立 ref にバンドルを公開します。
 
 ```bash
@@ -32,7 +32,7 @@ verlock run \
 
 - GitHub API から pull request（または `--sha`）を読む
 - リポジトリの**デフォルトブランチ**から `.verlock/policy.yaml` と `.verlock/trusted-keys.json` を読む
-- `GET /repos/{owner}/{repo}/pulls/{n}/files` から変更ファイル一覧を読む（コミット対象は compare API を使い、300 ファイルで失敗して閉じる）
+- `GET /repos/{owner}/{repo}/pulls/{n}/files` から変更ファイル一覧を読む（コミット対象は compare API を使い、300 ファイルに達すると安全側に倒して失敗します（fail closed））
 - Git refs API で `refs/verlock/pr-<N>` または `refs/verlock/sha-<SHA>` を解決し、そのコミットの tarball を取得して、git フックを実行せずに展開する
 - オフライン検証器を実行し、Markdown を標準出力に書く
 
@@ -53,14 +53,14 @@ verlock run \
 
 | 判定 | ジョブ | サマリーが示すもの |
 | --- | --- | --- |
-| `verified-pass` | 終了 0 | 署名、ポリシー、コミット、レポートが合格。機密パスに一致しない。 |
-| `verified-needs-human-review` | 終了 0 | 同じ合格に加え、一致した機密パスと署名された試行履歴。 |
-| `offline-verified` | 終了 0 | 検査は合格し、変更ファイル一覧は評価していない。`gha-verify` は常に一覧を要求するので、この判定は一覧が渡されなかったことを意味する。 |
-| `failed-verification` | 終了 1 | 署名またはバンドルの中身が拒否された。またはポリシー、信頼鍵ファイル、ファイル一覧、バンドル ref を取得できなかった。 |
+| `verified-pass` | 終了コード 0 | 署名、ポリシー、コミット、レポートが合格し、機密パスには一致しません。 |
+| `verified-needs-human-review` | 終了コード 0 | 同じ合格に加え、一致した機密パスと署名された試行履歴を示します。 |
+| `offline-verified` | 終了コード 0 | 検査は合格していますが、変更ファイル一覧は評価していません。`gha-verify` は常に一覧を要求するので、この判定は一覧が渡されなかったことを意味します。 |
+| `failed-verification` | 終了コード 1 | 署名またはバンドルの中身が拒否されたか、ポリシー、信頼鍵ファイル、ファイル一覧、バンドル ref を取得できませんでした。 |
 
-`verified-needs-human-review` は合格です。人に見させるのは、機密パスに対する CODEOWNERS またはルールセットです。サマリーはパスと試行履歴（`count`、`failures`、記録された各結果）を名指しします。履歴は署名された観察です。合否のビットではありません。
+`verified-needs-human-review` は合格です。人が確認するよう求めるのは、機密パスに対する CODEOWNERS またはルールセットです。サマリーはパスと試行履歴（`count`、`failures`、記録された各結果）を示します。履歴は署名された観察であり、合否のビットではありません。
 
-`failed-verification` は終了 1 です。機密パスへの一致は、失敗した署名を隠しません。失敗した署名を、レビュー待ちの合格としては報告しません。
+`failed-verification` は終了コード 1 です。機密パスへの一致は、失敗した署名を隠しません。失敗した署名を、レビュー待ちの合格としては報告しません。
 
 取得の失敗は次の `gha-verify` コードです。`verlock verify` の理由コードではありません。
 
@@ -75,7 +75,7 @@ verlock run \
 
 検証ジョブの `GITHUB_TOKEN` は `contents: read` と `pull-requests: read` です。チェックアウトは `persist-credentials: false` です。すべての Action は 40 文字の SHA にピンします。GitHub のコンテキストは `env:` を通してだけ `run:` に入ります。
 
-ジョブがチェックアウトするのは、`job.workflow_sha` の `9uiLe/verlock` です。呼び出し側の `uses:` が名指ししたコミットです。pull request の head、マージコミット、`github.sha` はチェックアウトの ref ではありません。呼び出し側リポジトリの `actions/checkout` はステップにありません。
+ジョブがチェックアウトするのは、`job.workflow_sha` の `9uiLe/verlock` です。呼び出し側の `uses:` が指定したコミットです。pull request の head、マージコミット、`github.sha` はチェックアウトの ref ではありません。呼び出し側リポジトリの `actions/checkout` はステップにありません。
 
 Go ツールチェインは go.dev の公式 1.26.12 アーカイブで、展開前にピンした SHA-256 と照合します。検証器は依存キャッシュもビルドキャッシュも復元しないので、pull request の中身がキャッシュ経由で検証バイナリに影響することはありません。
 
@@ -83,13 +83,13 @@ Go ツールチェインは go.dev の公式 1.26.12 アーカイブで、展開
 
 変更パスは pulls の files API から来ます。リネームの古い名前を含みます。pull request の中の一覧は、その応答を置き換えられません。
 
-バンドル ref は 1 コミットの tarball として取得します。`git` は呼ばないので、バンドルコミットやランナーイメージのチェックアウトにあるフックは実行されません。展開は、行き先の外へ出るパスを拒否します。検証器はそのあと `attestation.json` と、名指しされた成果物だけを開きます。
+バンドル ref は 1 コミットの tarball として取得します。`git` は呼ばないので、バンドルコミットやランナーイメージのチェックアウトにあるフックは実行されません。展開は、行き先の外へ出るパスを拒否します。検証器はそのあと `attestation.json` と、指定された成果物だけを開きます。
 
 使うイベントは `pull_request` です。トークンは書けません。フォークでは、そのイベント用に GitHub が選んだワークフローファイルが動きます。pull request は導入先リポジトリの**呼び出し側**ワークフローを編集できるので、`.github/**` は `sensitivePaths` に入れ、必須のレビュー担当者を付けてください。再利用可能ワークフローの本体はピンした SHA のままです。
 
-`pull_request_target` と `workflow_run` は特権イベントです。デフォルトブランチのワークフローとして動き、書き込みを与えられるトークンを持てます。それらのイベントで `github.event.pull_request.head.sha` や `github.event.workflow_run.head.sha` をチェックアウトすると、そのトークンで信頼できないコードを実行します。Verlock のワークフローはそれらのイベントを使いません。head SHA のチェックアウトを、それを包むワークフローに足さないでください。
+`pull_request_target` と `workflow_run` は特権イベントです。デフォルトブランチのワークフローとして動き、書き込みを与えられるトークンを持てます。それらのイベントで `github.event.pull_request.head.sha` や `github.event.workflow_run.head_sha` をチェックアウトすると、そのトークンで信頼できないコードを実行します。Verlock のワークフローはそれらのイベントを使いません。head SHA のチェックアウトを、それを包むワークフローに足さないでください。
 
-`job.workflow_sha` は github.com 上の、呼ばれたワークフローのコミットです。GitHub Enterprise Server では使えません。その値が空、または 40 文字の小文字 16 進でないとき、このワークフローは失敗して閉じます。
+`job.workflow_sha` は github.com 上の、呼ばれたワークフローのコミットです。GitHub Enterprise Server では使えません。その値が空、または 40 文字の小文字 16 進でないとき、このワークフローは安全側に倒して失敗します（fail closed）。
 
 ## Check Run と pull request コメント
 
@@ -107,7 +107,7 @@ App を導入先リポジトリにインストールします。App id と秘密
 
 同じ考えのサーバーレスな形は、デフォルトブランチに置く `workflow_run` ワークフローです。「Verlock verify」が完了したときに動き、`checks: write` と `pull-requests: write` の既定 `GITHUB_TOKEN` を使います。`github.event.workflow_run.conclusion` を読みます。`github.event.workflow_run.head.sha` はチェックアウトしてはいけません。Verlock はそのワークフローを同梱しません。書き込み権限を持った瞬間、読み取り専用の検証器ではなくなり、後の編集の誤りが、人がコピーするツールの中に入ります。公開側は App の資格情報のそば、運用者のリポジトリに置き、検証器は読み取り専用のままにしてください。
 
-検証ジョブは `failed-verification` で終了 1 なので、コメントなしでブランチ保護がそのジョブを必須にできます。`verified-needs-human-review` は緑のままです。機密パスのレビューは別に必須にしてください。
+検証ジョブは `failed-verification` で終了コード 1 になるので、コメントなしでブランチ保護がそのジョブを必須にできます。`verified-needs-human-review` は緑のままです。機密パスのレビューは別に必須にしてください。
 
 ## 抜き打ちは運用者の方針
 

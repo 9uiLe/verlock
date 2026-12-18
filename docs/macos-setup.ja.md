@@ -49,9 +49,9 @@ sudo /usr/local/libexec/verlock/verlock-se-signer keygen --label release \
   --access-group TEAMID.com.9uiLe.verlock.se-signer
 ```
 
-`--access-group` は署名した entitlement と一致させてください。署名済みバイナリのキーチェーンアクセスグループが、その項目の既定とすでに同じときだけ省略します。コマンドは 1 鍵の `trusted-keys.json` を印字します。その文書を保護されたデフォルトブランチへコミットします（例: `.verlock/trusted-keys.json`）。本番用に `verlock keygen` のソフトウェア鍵をコミットしないでください。
+`--access-group` は署名した entitlement と一致させてください。署名済みバイナリのキーチェーンアクセスグループが、その項目の既定とすでに同じときだけ省略します。コマンドは、鍵が 1 つの `trusted-keys.json` を出力します。その文書を保護されたデフォルトブランチへコミットします（例: `.verlock/trusted-keys.json`）。本番用に `verlock keygen` のソフトウェア鍵をコミットしないでください。
 
-`pubkey --label release` は同じ文書を再度印字します。`sign --label release` は標準入力から DSSE の PAE を読み、標準 base64 の 64 バイト raw R||S 署名を書きます。Security のメッセージ API（`ecdsaSignatureMessageX962SHA256`）を使い、PAE を一度ハッシュします。先にハッシュしてからダイジェストに署名することはしません。
+`pubkey --label release` は同じ文書を再度出力します。`sign --label release` は標準入力から DSSE の PAE を読み、標準 base64 の 64 バイト raw R||S 署名を書きます。Security のメッセージ API（`ecdsaSignatureMessageX962SHA256`）を使い、PAE を一度ハッシュします。先にハッシュしてからダイジェストに署名することはしません。
 
 ランナーをヘルパーに向けます。
 
@@ -62,7 +62,7 @@ verlock run --repo owner/name --pr 12 \
   --signer-protocol raw
 ```
 
-`raw` が既定です。`json` はテストが使う標準入出力のオブジェクト手順です（`{"op":"sign","pae":"..."}` / `{"signature":"..."}`）。
+`raw` が既定です。`json` はテストが使う、標準入出力のオブジェクト形式のプロトコルです（`{"op":"sign","pae":"..."}` / `{"signature":"..."}`）。
 
 ## LaunchAgent
 
