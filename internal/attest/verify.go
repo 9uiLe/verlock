@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/9uiLe/verlock/internal/adapters"
+	"github.com/9uiLe/verlock/internal/commitsha"
 	"github.com/9uiLe/verlock/internal/dsse"
 	"github.com/9uiLe/verlock/internal/jsonstrict"
 	"github.com/9uiLe/verlock/internal/keys"
@@ -217,21 +218,21 @@ func (c *checker) evaluate(opt Options, pol policy.VerifiedPolicy, sig VerifiedS
 	}
 	c.rep.CommitSHA = st.Predicate.Target.CommitSHA
 	c.rep.BaseSHA = st.Predicate.Target.BaseSHA
-	if !shaRE.MatchString(st.Predicate.Target.CommitSHA) {
-		c.add(reason.R(reason.MetadataInvalid, "commitSHA must be 64 lowercase hex characters"))
+	if !commitsha.Valid(st.Predicate.Target.CommitSHA) {
+		c.add(reason.R(reason.MetadataInvalid, "commitSHA must be 40 or 64 lowercase hex characters"))
 	} else if opt.ExpectedCommit != "" && !same(opt.ExpectedCommit, st.Predicate.Target.CommitSHA) {
 		c.add(reason.R(reason.CommitSHA, "commit SHA does not match the expected value"))
 	}
-	if opt.ExpectedCommit != "" && !shaRE.MatchString(opt.ExpectedCommit) {
-		c.add(reason.R(reason.CommitSHA, "expected commit SHA must be 64 lowercase hex characters"))
+	if opt.ExpectedCommit != "" && !commitsha.Valid(opt.ExpectedCommit) {
+		c.add(reason.R(reason.CommitSHA, "expected commit SHA must be 40 or 64 lowercase hex characters"))
 	}
-	if !shaRE.MatchString(st.Predicate.Target.BaseSHA) {
-		c.add(reason.R(reason.MetadataInvalid, "baseSHA must be 64 lowercase hex characters"))
+	if !commitsha.Valid(st.Predicate.Target.BaseSHA) {
+		c.add(reason.R(reason.MetadataInvalid, "baseSHA must be 40 or 64 lowercase hex characters"))
 	} else if opt.ExpectedBase != "" && !same(opt.ExpectedBase, st.Predicate.Target.BaseSHA) {
 		c.add(reason.R(reason.BaseSHA, "base SHA does not match the expected value"))
 	}
-	if opt.ExpectedBase != "" && !shaRE.MatchString(opt.ExpectedBase) {
-		c.add(reason.R(reason.BaseSHA, "expected base SHA must be 64 lowercase hex characters"))
+	if opt.ExpectedBase != "" && !commitsha.Valid(opt.ExpectedBase) {
+		c.add(reason.R(reason.BaseSHA, "expected base SHA must be 40 or 64 lowercase hex characters"))
 	}
 	if !same(st.Predicate.Policy.Digest, digest) {
 		c.add(reason.R(reason.PolicyDigest, "policy digest does not match the signed predicate"))
@@ -265,13 +266,22 @@ func (c *checker) evaluate(opt Options, pol policy.VerifiedPolicy, sig VerifiedS
 		}
 	}
 
+	artifactSubs := st.Subject
+	if len(st.Subject) > 0 && st.Subject[0].Name == GitCommitName {
+		c.checkGitCommitSubject(st.Subject[0], st.Predicate.Target.CommitSHA)
+		artifactSubs = st.Subject[1:]
+	}
 	subjects := map[string]string{}
-	for _, sub := range st.Subject {
+	for _, sub := range artifactSubs {
+		if sub.Name == GitCommitName {
+			c.add(reason.R(reason.ArtifactSet, "gitCommit subject must be subject[0]"))
+			continue
+		}
 		if _, dup := subjects[sub.Name]; dup {
 			c.add(reason.R(reason.ArtifactSet, "duplicate subject "+sub.Name))
 			continue
 		}
-		if !shaRE.MatchString(sub.Digest.SHA256) {
+		if sub.Digest.SHA1 != "" || !shaRE.MatchString(sub.Digest.SHA256) {
 			c.add(reason.R(reason.ArtifactDigest, "subject digest is not lowercase sha256 hex"))
 			continue
 		}
@@ -344,6 +354,26 @@ func (c *checker) evaluate(opt Options, pol policy.VerifiedPolicy, sig VerifiedS
 	}
 	if len(subjects) != len(used) {
 		c.add(reason.R(reason.ArtifactSet, "subject set does not match the check artifacts"))
+	}
+}
+
+func (c *checker) checkGitCommitSubject(sub Subject, commit string) {
+	alg, ok := commitsha.Algorithm(commit)
+	if !ok {
+		c.add(reason.R(reason.MetadataInvalid, "gitCommit subject does not match commitSHA"))
+		return
+	}
+	switch alg {
+	case "sha1":
+		if sub.Digest.SHA256 != "" || !same(sub.Digest.SHA1, commit) {
+			c.add(reason.R(reason.MetadataInvalid, "gitCommit subject digest must be sha1 of the 40-character commit SHA"))
+		}
+	case "sha256":
+		if sub.Digest.SHA1 != "" || !same(sub.Digest.SHA256, commit) {
+			c.add(reason.R(reason.MetadataInvalid, "gitCommit subject digest must be sha256 of the 64-character commit SHA"))
+		}
+	default:
+		c.add(reason.R(reason.MetadataInvalid, "gitCommit subject does not match commitSHA"))
 	}
 }
 

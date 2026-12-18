@@ -9,16 +9,14 @@ import (
 
 	"github.com/9uiLe/verlock/internal/attempt"
 	"github.com/9uiLe/verlock/internal/attest"
+	"github.com/9uiLe/verlock/internal/commitsha"
 	"github.com/9uiLe/verlock/internal/dsse"
 	"github.com/9uiLe/verlock/internal/github"
 	"github.com/9uiLe/verlock/internal/policy"
 	"github.com/9uiLe/verlock/internal/signer"
 )
 
-var (
-	shaRE  = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	blobRE = regexp.MustCompile(`^[0-9a-f]{40}$|^[0-9a-f]{64}$`)
-)
+var blobRE = regexp.MustCompile(`^[0-9a-f]{40}$|^[0-9a-f]{64}$`)
 
 // FetchInput is untrusted data collected by the GitHub and archive shells.
 type FetchInput struct {
@@ -54,8 +52,8 @@ func Accept(in FetchInput) (FetchedSourceProof, error) {
 	if in.PR < 0 || in.PR > 1_000_000_000 {
 		return FetchedSourceProof{}, errors.New("pull request number is invalid")
 	}
-	if !shaRE.MatchString(in.Head) || !shaRE.MatchString(in.Base) {
-		return FetchedSourceProof{}, errors.New("head and base SHAs must be 64 lowercase hex characters")
+	if !commitsha.Valid(in.Head) || !commitsha.Valid(in.Base) {
+		return FetchedSourceProof{}, errors.New("head and base SHAs must be 40 or 64 lowercase hex characters")
 	}
 	if !blobRE.MatchString(in.BlobSHA) {
 		return FetchedSourceProof{}, errors.New("policy blob SHA is invalid")

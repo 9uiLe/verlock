@@ -4,10 +4,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"regexp"
 	"time"
 
 	"github.com/9uiLe/verlock/internal/attest"
+	"github.com/9uiLe/verlock/internal/commitsha"
 	"github.com/9uiLe/verlock/internal/report"
 )
 
@@ -44,12 +44,12 @@ branch, not the pull request. This command does not query GitHub.
 		fmt.Fprintln(stderr, "format must be text, markdown, or json")
 		return 2
 	}
-	if *expected != "" && !shaRE.MatchString(*expected) {
-		fmt.Fprintln(stderr, "expected-sha must be 64 lowercase hex characters")
+	if *expected != "" && !commitsha.Valid(*expected) {
+		fmt.Fprintln(stderr, "expected-sha must be 40 or 64 lowercase hex characters")
 		return 2
 	}
-	if *expectedBase != "" && !shaRE.MatchString(*expectedBase) {
-		fmt.Fprintln(stderr, "expected-base must be 64 lowercase hex characters")
+	if *expectedBase != "" && !commitsha.Valid(*expectedBase) {
+		fmt.Fprintln(stderr, "expected-base must be 40 or 64 lowercase hex characters")
 		return 2
 	}
 	var now time.Time
@@ -116,5 +116,3 @@ func writeReport(format string, verdict attest.Verdict, stdout io.Writer) error 
 		return err
 	}
 }
-
-var shaRE = regexp.MustCompile(`^[0-9a-f]{64}$`)

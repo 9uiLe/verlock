@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/9uiLe/verlock/internal/commitsha"
 	"github.com/9uiLe/verlock/internal/policy"
 )
 
@@ -28,7 +29,6 @@ const (
 
 var (
 	repoRE = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
-	shaRE  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	blobRE = regexp.MustCompile(`^[0-9a-f]{40}$|^[0-9a-f]{64}$`)
 	refRE  = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,256}$`)
 )
@@ -87,7 +87,7 @@ func (c *Client) PullSource(ctx context.Context, repo string, pr int) (Source, e
 	if err := c.getJSON(ctx, join("repos", owner, name, "pulls", strconv.Itoa(pr)), nil, &pull); err != nil {
 		return Source{}, err
 	}
-	if pull.Number != pr || !shaRE.MatchString(pull.Head.SHA) || !shaRE.MatchString(pull.Base.SHA) {
+	if pull.Number != pr || !commitsha.Valid(pull.Head.SHA) || !commitsha.Valid(pull.Base.SHA) {
 		return Source{}, errors.New("pull request response did not include full SHAs")
 	}
 	src.HeadSHA = pull.Head.SHA
@@ -112,8 +112,8 @@ func (c *Client) SHASource(ctx context.Context, repo, sha string) (Source, error
 	if err != nil {
 		return Source{}, err
 	}
-	if !shaRE.MatchString(sha) {
-		return Source{}, errors.New("sha must be 64 lowercase hex characters")
+	if !commitsha.Valid(sha) {
+		return Source{}, errors.New("sha must be 40 or 64 lowercase hex characters")
 	}
 	var src Source
 	src.Owner, src.Name = owner, name
@@ -140,7 +140,7 @@ func (c *Client) SHASource(ctx context.Context, repo, sha string) (Source, error
 	if err := c.getJSON(ctx, path, nil, &cmp); err != nil {
 		return Source{}, err
 	}
-	if !shaRE.MatchString(cmp.BaseCommit.SHA) {
+	if !commitsha.Valid(cmp.BaseCommit.SHA) {
 		return Source{}, errors.New("compare response did not include the base SHA")
 	}
 	if len(cmp.Files) >= compareFileCap {
@@ -163,8 +163,8 @@ func (c *Client) OpenTarball(ctx context.Context, repo, sha string) (io.ReadClos
 	if err != nil {
 		return nil, err
 	}
-	if !shaRE.MatchString(sha) {
-		return nil, errors.New("sha must be 64 lowercase hex characters")
+	if !commitsha.Valid(sha) {
+		return nil, errors.New("sha must be 40 or 64 lowercase hex characters")
 	}
 	resp, err := c.do(ctx, http.MethodGet, join("repos", owner, name, "tarball", sha), nil)
 	if err != nil {

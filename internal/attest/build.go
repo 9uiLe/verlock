@@ -8,6 +8,7 @@ import (
 
 	"github.com/9uiLe/verlock/internal/adapters"
 	"github.com/9uiLe/verlock/internal/canonjson"
+	"github.com/9uiLe/verlock/internal/commitsha"
 	"github.com/9uiLe/verlock/internal/dsse"
 	"github.com/9uiLe/verlock/internal/keys"
 	"github.com/9uiLe/verlock/internal/policy"
@@ -25,8 +26,8 @@ func Build(in SignInput) (Statement, map[string][]byte, error) {
 	if !in.Policy.Issued() {
 		return Statement{}, nil, reason.E(reason.PolicyInvalid, "policy was not verified")
 	}
-	if !shaRE.MatchString(in.CommitSHA) || !shaRE.MatchString(in.BaseSHA) {
-		return Statement{}, nil, reason.E(reason.MetadataInvalid, "commitSHA and baseSHA must be 64 lowercase hex characters")
+	if !commitsha.Valid(in.CommitSHA) || !commitsha.Valid(in.BaseSHA) {
+		return Statement{}, nil, reason.E(reason.MetadataInvalid, "commitSHA and baseSHA must be 40 or 64 lowercase hex characters")
 	}
 	if in.StartedAt.IsZero() || in.FinishedAt.IsZero() || in.FinishedAt.Before(in.StartedAt) {
 		return Statement{}, nil, reason.E(reason.MetadataInvalid, "run timestamps are invalid")
@@ -91,9 +92,11 @@ func Build(in SignInput) (Statement, map[string][]byte, error) {
 		checks = []AttestCheck{}
 	}
 	sort.Slice(subjects, func(i, j int) bool { return subjects[i].Name < subjects[j].Name })
-	if subjects == nil {
-		subjects = []Subject{}
+	gitSub, err := gitCommitSubject(in.CommitSHA)
+	if err != nil {
+		return Statement{}, nil, err
 	}
+	subjects = append([]Subject{gitSub}, subjects...)
 	finished := in.FinishedAt.UTC()
 	st := Statement{
 		Type:          StatementType,
@@ -113,6 +116,23 @@ func Build(in SignInput) (Statement, map[string][]byte, error) {
 		},
 	}
 	return st, files, nil
+}
+
+func gitCommitSubject(sha string) (Subject, error) {
+	alg, ok := commitsha.Algorithm(sha)
+	if !ok {
+		return Subject{}, reason.E(reason.MetadataInvalid, "commitSHA and baseSHA must be 40 or 64 lowercase hex characters")
+	}
+	d := Digest{}
+	switch alg {
+	case "sha1":
+		d.SHA1 = sha
+	case "sha256":
+		d.SHA256 = sha
+	default:
+		return Subject{}, reason.E(reason.MetadataInvalid, "commitSHA and baseSHA must be 40 or 64 lowercase hex characters")
+	}
+	return Subject{Name: GitCommitName, Digest: d}, nil
 }
 
 func artifactsFor(pol policy.Check, obs Observation) ([]Artifact, map[string][]byte, error) {

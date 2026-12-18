@@ -10,9 +10,9 @@ import (
 	"io"
 	"net"
 	"os"
-	"regexp"
 	"time"
 
+	"github.com/9uiLe/verlock/internal/commitsha"
 	"github.com/9uiLe/verlock/internal/github"
 	"github.com/9uiLe/verlock/internal/jsonstrict"
 	"github.com/9uiLe/verlock/internal/runner"
@@ -20,8 +20,6 @@ import (
 
 // MaxRequest is the largest accepted request body.
 const MaxRequest = 4096
-
-var shaRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Request is the only message the socket accepts.
 type Request struct {
@@ -56,8 +54,8 @@ func ParseRequest(b []byte) (Request, error) {
 	if hasPR == hasSHA {
 		return Request{}, errors.New("request must set exactly one of pr or sha")
 	}
-	if hasSHA && !shaRE.MatchString(msg.SHA) {
-		return Request{}, errors.New("sha must be 64 lowercase hex characters")
+	if hasSHA && !commitsha.Valid(msg.SHA) {
+		return Request{}, errors.New("sha must be 40 or 64 lowercase hex characters")
 	}
 	pr := 0
 	if hasPR {

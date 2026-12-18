@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/9uiLe/verlock/internal/commitsha"
 	"github.com/9uiLe/verlock/internal/reason"
 )
 
@@ -25,7 +26,6 @@ const (
 
 var (
 	repoRE = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
-	shaRE  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // Log is the attempt ledger snapshot included in a predicate.
@@ -66,7 +66,7 @@ func (l *Log) Validate() error {
 	if l.Scope == ScopeSHA && l.PullRequest != 0 {
 		return reason.E(reason.MetadataInvalid, "sha attempt must not name a pull request")
 	}
-	if l.CommitSHA != "" && !shaRE.MatchString(l.CommitSHA) {
+	if l.CommitSHA != "" && !commitsha.Valid(l.CommitSHA) {
 		return reason.E(reason.MetadataInvalid, "attempt commit SHA is invalid")
 	}
 	if l.Count < 0 || l.Count > 100_000 || l.Failures < 0 || l.Failures > l.Count {
@@ -84,7 +84,7 @@ func (l *Log) Validate() error {
 		default:
 			return reason.E(reason.MetadataInvalid, "attempt outcome is invalid")
 		}
-		if e.CommitSHA != "" && !shaRE.MatchString(e.CommitSHA) {
+		if e.CommitSHA != "" && !commitsha.Valid(e.CommitSHA) {
 			return reason.E(reason.MetadataInvalid, "attempt entry commit SHA is invalid")
 		}
 		if e.Outcome != OutcomeRunning {

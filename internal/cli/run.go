@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/9uiLe/verlock/internal/attempt"
+	"github.com/9uiLe/verlock/internal/commitsha"
 	"github.com/9uiLe/verlock/internal/keys"
 	"github.com/9uiLe/verlock/internal/runner"
 	"github.com/9uiLe/verlock/internal/signer"
@@ -38,6 +39,10 @@ It is sent to the API and is not given to the check processes.
 	if fs.NArg() != 0 || *opts.repo == "" || (*opts.pr == 0 && *opts.sha == "") || (*opts.pr != 0 && *opts.sha != "") {
 		fmt.Fprintln(stderr, "verlock: set --repo and exactly one of --pr or --sha")
 		fs.Usage()
+		return 2
+	}
+	if *opts.sha != "" && !commitsha.Valid(*opts.sha) {
+		fmt.Fprintln(stderr, "verlock: --sha must be 40 or 64 lowercase hex characters")
 		return 2
 	}
 	cfg, code := runConfig(opts, stderr)
@@ -98,7 +103,7 @@ func addRunFlags(fs *flag.FlagSet) runOpts {
 	return runOpts{
 		repo:      fs.String("repo", "", "GitHub repository owner/name"),
 		pr:        fs.Int("pr", 0, "pull request number"),
-		sha:       fs.String("sha", "", "commit SHA (64 lowercase hex), instead of --pr"),
+		sha:       fs.String("sha", "", "commit SHA (40 or 64 lowercase hex), instead of --pr"),
 		out:       fs.String("out", "", "bundle directory (default: under the verlock home)"),
 		api:       fs.String("api", "https://api.github.com", "GitHub API base URL"),
 		home:      fs.String("home", "", "verlock state directory (default: ~/.verlock)"),

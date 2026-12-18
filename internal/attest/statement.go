@@ -37,15 +37,22 @@ type Statement struct {
 	Predicate     Predicate `json:"predicate"`
 }
 
-// Subject is one hashed artifact name.
+// GitCommitName is the in-toto subject that names the attested commit.
+// It is subject[0]. Its digest algorithm is sha1 for a 40-character Git
+// SHA and sha256 for a 64-character Git SHA.
+const GitCommitName = "gitCommit"
+
+// Subject is one hashed name. Artifact subjects use sha256. The git commit
+// subject uses sha1 or sha256, matching the commit id length.
 type Subject struct {
 	Name   string `json:"name"`
 	Digest Digest `json:"digest"`
 }
 
-// Digest holds the hex SHA-256 of an artifact.
+// Digest is an in-toto digest map. Empty algorithms are omitted.
 type Digest struct {
-	SHA256 string `json:"sha256"`
+	SHA1   string `json:"sha1,omitempty"`
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // Predicate is the signed Verlock claim.

@@ -125,8 +125,8 @@ bundle/
 
 ```json
 {
-  "commitSHA": "<64 lowercase hex>",
-  "baseSHA": "<64 lowercase hex>",
+  "commitSHA": "<40 or 64 lowercase hex>",
+  "baseSHA": "<40 or 64 lowercase hex>",
   "startedAt": "2026-12-17T00:00:00Z",
   "finishedAt": "2026-12-17T00:01:00Z",
   "checks": [
@@ -197,13 +197,20 @@ Statement `_type`: `https://in-toto.io/Statement/v1`.
 
 `predicateType`: `https://github.com/9uiLe/verlock/predicate/verify/v1`.
 
-`subject[]` lists every artifact `{ "name", "digest": { "sha256": "<64 lowercase hex>" } }` once.
+`subject[0]` is the attested commit:
+
+```json
+{ "name": "gitCommit", "digest": { "sha1": "<40 lowercase hex>" } }
+{ "name": "gitCommit", "digest": { "sha256": "<64 lowercase hex>" } }
+```
+
+A 40-character commit uses `sha1`. A 64-character commit uses `sha256`. The hex matches `target.commitSHA`. The remaining `subject[]` entries list every artifact `{ "name", "digest": { "sha256": "<64 lowercase hex>" } }` once. A bundle that omits the `gitCommit` subject is still accepted, so Step 1 fixtures keep verifying.
 
 Predicate version is `1`. It contains:
 
 | Field | Contents |
 | --- | --- |
-| `target.commitSHA`, `target.baseSHA` | 64 lowercase hex. |
+| `target.commitSHA`, `target.baseSHA` | 40 or 64 lowercase hex. GitHub's SHA-1 object ids are 40 characters. SHA-256 Git object ids are 64. |
 | `policy.digest` | The digest from section 1. |
 | `timestamps.startedAt`, `finishedAt`, `expiresAt` | RFC3339. `startedAt <= finishedAt < expiresAt <= finishedAt + 30 minutes`. |
 | `checks[].id` | Qualified `profile/id`. |
@@ -352,7 +359,7 @@ A bundle produced by `verlock run` may include `predicate.attempts`:
 | `scope` | `pr` or `sha`. |
 | `repo` | `owner/name`. |
 | `pullRequest` | Required for `pr`, absent for `sha`. |
-| `commitSHA` | The run's head, or empty when the commit was not known. |
+| `commitSHA` | The run's head (40 or 64 lowercase hex), or empty when the commit was not known. |
 | `count` | Total attempts, including ones dropped from `history`. |
 | `failures` | Attempts that failed, errored, or were still `running` when a later attempt started. |
 | `history` | At most 64 recent entries. Each finished entry has RFC3339 timestamps and outcome `passed`, `failed`, `error`, or `running`. |
@@ -363,7 +370,7 @@ Missing `attempts` is valid (Step 1 fixtures). A present object that fails the r
 
 ## 11. Local runner
 
-`verlock run --repo owner/name` takes `--pr N` or `--sha` (64 lowercase hex), not both. It calls the GitHub API, never a local checkout:
+`verlock run --repo owner/name` takes `--pr N` or `--sha` (40 or 64 lowercase hex), not both. It calls the GitHub API, never a local checkout:
 
 1. Default branch, pull request head and base, or a three-dot compare against the default branch.
 2. Changed paths, including a rename's old path. A compare that returns 300 files fails closed.
@@ -382,7 +389,7 @@ The attempt ledger lives at `~/.verlock/ledger/pr/<owner>/<name>/<n>.json` or `.
 
 ```json
 {"repo":"owner/name","pr":12}
-{"repo":"owner/name","sha":"<64 lowercase hex>"}
+{"repo":"owner/name","sha":"<40 or 64 lowercase hex>"}
 ```
 
 Exactly one of `pr` and `sha` is set. The response is `{"ok":true,"bundlePath":"...","commitSHA":"...","baseSHA":"...","keyID":"...","outcome":"passed"}` or `{"ok":false,"error":"..."}`.
