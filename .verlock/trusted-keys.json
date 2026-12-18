@@ -1,0 +1,11 @@
+{
+  "keys": [
+    {
+      "algorithm": "ecdsa-p256",
+      "comment": "TEMPORARY TEST software key test-box-2026-12-18 on Linux box; NOT a Secure Enclave key; remove after trial",
+      "keyid": "18539afdf2e2990af1420402c03a2eb05fea23d54a669e70c45b513598fec8c3",
+      "publicKey": "BPFwklsAc+1EhGK1pw1h3u/EfvXpXTeYQGTyQJw+ETNrIIacbHEdR6+8t/zTvLS1UZGgWMKPp02V7MjqaS1uGR0="
+    }
+  ],
+  "version": 1
+}
