@@ -93,12 +93,25 @@ Production Mac keys are Step 2. Do not register a `keygen` private key as a repo
 
 ## Development
 
+Development tools are installed with Nix. From the repository root:
+
+```bash
+nix develop
+```
+
+`flake.nix` provides `devShells.default` for `aarch64-darwin`, `x86_64-darwin`, `x86_64-linux`, and `aarch64-linux`. The shell includes Go, `golangci-lint`, `gopls`, `gotools`, `govulncheck`, and `git`. `flake.lock` pins nixpkgs `nixos-26.05`, the newest stable branch that still builds `x86_64-darwin` along with the other three systems. Both flake files are default sensitive paths: a pull request that edits them is reported as needing human review.
+
+Inside the shell:
+
 ```bash
 go vet ./...
 go test -race ./...
+govulncheck ./...
 ```
 
-The module builds with Go 1.22. The only third-party dependency is `gopkg.in/yaml.v3` (MIT and Apache-2.0); see `NOTICE` and `THIRD_PARTY/yaml.v3/LICENSE`. DSSE and both signature algorithms use the Go standard library so P-256 signatures stay in raw R||S form.
+`go.mod` asks for Go 1.26.10, the same toolchain as this nixpkgs pin, so `encoding/xml` and `crypto/ecdsa` include the fixes that older Go 1.22 releases lack. GitHub Actions installs that version and runs `govulncheck` v1.11.0. The only module dependency of the verifier is `gopkg.in/yaml.v3` v3.0.1 (MIT and Apache-2.0), which is the current release; see `NOTICE` and `THIRD_PARTY/yaml.v3/LICENSE`. DSSE and both signature algorithms use the Go standard library so P-256 signatures stay in raw R||S form.
+
+Vulnerability reports go to the process in [SECURITY.md](SECURITY.md).
 
 ## License
 

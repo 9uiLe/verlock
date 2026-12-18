@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"syscall"
 
 	"github.com/9uiLe/verlock/internal/dsse"
 )
@@ -57,7 +58,22 @@ func artifactPath(bundleDir, name string) (string, error) {
 }
 
 func readRegular(path string, max int64) ([]byte, error) {
-	st, err := os.Lstat(path)
+	return ReadRegularLimited(path, max)
+}
+
+// ReadRegularLimited reads path up to max bytes. The open uses O_NOFOLLOW and
+// then fstat, so a symlink cannot stand in for a bundle artifact and a file
+// cannot be swapped for a larger one between the check and the read.
+func ReadRegularLimited(path string, max int64) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		if errors.Is(err, syscall.ELOOP) {
+			return nil, errors.New("not a regular file")
+		}
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
 	if err != nil {
 		return nil, err
 	}
@@ -67,11 +83,6 @@ func readRegular(path string, max int64) ([]byte, error) {
 	if st.Size() > max {
 		return nil, errors.New("too large")
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, max+1))
 	if err != nil {
 		return nil, err

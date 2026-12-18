@@ -131,6 +131,10 @@ func TestGlobsAndSensitive(t *testing.T) {
 		".verlock/policy.yaml",
 		"src/Main.swift",
 		"sub/.github/workflows/ci.yml",
+		"flake.nix",
+		"flake.lock",
+		"nix/flake.lock",
+		"flake.nix.bak",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -142,13 +146,14 @@ func TestGlobsAndSensitive(t *testing.T) {
 	for _, path := range []string{
 		".github/workflows/ci.yml", "App/project.pbxproj", "android/gradlew",
 		"build.gradle.kts", "ios/App.xcscheme", "Plans/App.xctestplan",
-		"Package.swift", ".verlock/policy.yaml",
+		"Package.swift", ".verlock/policy.yaml", "flake.nix", "flake.lock",
+		"nix/flake.lock",
 	} {
 		if !got[path] {
 			t.Errorf("missing sensitive match %s", path)
 		}
 	}
-	if got["src/Main.swift"] || got["sub/.github/workflows/ci.yml"] {
+	if got["src/Main.swift"] || got["sub/.github/workflows/ci.yml"] || got["flake.nix.bak"] {
 		t.Fatalf("unexpected matches %v", matches)
 	}
 	ok, err := Match("*.gradle*", "settings.gradle")
@@ -208,6 +213,17 @@ func TestExamplePolicy(t *testing.T) {
 	}
 	if ids(res.Checks) != "python/unit,python/lint,web/build" {
 		t.Fatalf("%s", ids(res.Checks))
+	}
+	hits, err := p.SensitiveMatches([]string{"flake.nix", "flake.lock", "src/Main.swift"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, hit := range hits {
+		seen[hit.Path] = true
+	}
+	if !seen["flake.nix"] || !seen["flake.lock"] || seen["src/Main.swift"] {
+		t.Fatalf("example sensitive paths: %+v", hits)
 	}
 	if _, err := p.Canonical(); err != nil {
 		t.Fatal(err)

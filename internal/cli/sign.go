@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/9uiLe/verlock/internal/attest"
@@ -223,17 +224,30 @@ func orderObservations(want []policy.Check, got []attest.Observation) ([]attest.
 }
 
 func readNamed(base, name string) ([]byte, error) {
-	if name == "" {
+	if name == "" || strings.Contains(name, "\x00") {
 		return nil, fmt.Errorf("path is empty")
 	}
-	path := name
-	if !filepath.IsAbs(path) {
+	var path string
+	if filepath.IsAbs(name) {
+		path = filepath.Clean(name)
+	} else {
 		path = filepath.Join(base, name)
+		rel, err := filepath.Rel(base, path)
+		if err != nil || !filepath.IsLocal(rel) {
+			return nil, fmt.Errorf("path escapes the run directory")
+		}
 	}
-	return readFile(path, attest.MaxArtifactBytes)
+	b, err := attest.ReadRegularLimited(path, attest.MaxArtifactBytes)
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
 }
 
 func readFile(path string, max int64) ([]byte, error) {
+	// Policy, trust, and changed-file inputs are paths the operator passed.
+	// They may be symlinks. Bundle artifacts and run-record files use
+	// ReadRegularLimited, which rejects symlinks.
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -249,7 +263,12 @@ func readFile(path string, max int64) ([]byte, error) {
 	if st.Size() > max {
 		return nil, fmt.Errorf("file exceeds the size limit")
 	}
-	b := make([]byte, st.Size())
-	_, err = io.ReadFull(f, b)
-	return b, err
+	b, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > max {
+		return nil, fmt.Errorf("file exceeds the size limit")
+	}
+	return b, nil
 }

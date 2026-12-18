@@ -26,6 +26,8 @@ const (
 var DefaultSensitivePaths = []string{
 	".verlock/**",
 	".github/**",
+	"flake.nix",
+	"flake.lock",
 	"gradlew",
 	"*.gradle*",
 	"*.pbxproj",

@@ -3,6 +3,8 @@ failOnEmptyMatch: true
 sensitivePaths:
   - ".verlock/**"
   - ".github/**"
+  - "flake.nix"
+  - "flake.lock"
   - "gradlew"
   - "*.gradle*"
   - "*.pbxproj"

@@ -12,6 +12,8 @@ failOnEmptyMatch: true
 sensitivePaths:
   - ".verlock/**"
   - ".github/**"
+  - "flake.nix"
+  - "flake.lock"
   - "gradlew"
   - "*.gradle*"
   - "*.pbxproj"
@@ -103,7 +105,7 @@ When changed files are provided, every path is matched against `sensitivePaths`.
 
 If changed files are not provided, the report says sensitive-path review was not evaluated. It does not claim the diff is clean.
 
-The default patterns are the list in the example: `.verlock/**`, `.github/**`, `gradlew`, `*.gradle*`, `*.pbxproj`, `*.xcscheme`, `*.xctestplan`, and `Package.swift`.
+The default patterns are the list in the example: `.verlock/**`, `.github/**`, `flake.nix`, `flake.lock`, `gradlew`, `*.gradle*`, `*.pbxproj`, `*.xcscheme`, `*.xctestplan`, and `Package.swift`. `flake.nix` and `flake.lock` are included because a pull request that changes the Nix toolchain can change what developers run and what a later verifier job installs.
 
 ## 3. Attestation bundle
 
@@ -115,7 +117,7 @@ bundle/
   artifacts/checks/<profile>/<id>/stderr
 ```
 
-`attestation.json` is a DSSE envelope. Artifact files are regular files, not symlinks. Each is at most 20 MiB. The verifier reads only the names in the statement.
+`attestation.json` is a DSSE envelope. Artifact files must be regular files. The verifier opens them with `O_NOFOLLOW` and then `fstat`, so a symlink cannot replace a report and a file cannot grow past the limit between the check and the read. Each file is at most 20 MiB. The verifier reads only the canonical names in the statement (`checks/<profile>/<id>/report|stdout|stderr`). `verlock sign` refuses a run-record path that leaves the run file's directory, and it refuses symlinks there too.
 
 `verlock sign` is a fixture writer. It copies the run record's termination, exit code, and files into this layout and signs them. It does not execute `command`.
 
