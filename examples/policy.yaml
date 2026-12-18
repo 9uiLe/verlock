@@ -1,0 +1,45 @@
+version: 1
+failOnEmptyMatch: true
+sensitivePaths:
+  - ".verlock/**"
+  - ".github/**"
+  - "gradlew"
+  - "*.gradle*"
+  - "*.pbxproj"
+  - "*.xcscheme"
+  - "*.xctestplan"
+  - "Package.swift"
+profiles:
+  python:
+    paths:
+      - "**/*.py"
+      - "/pyproject.toml"
+      - "requirements*.txt"
+    checks:
+      - id: unit
+        adapter: junit-xml/v1
+        command: ["pytest", "-q", "--junitxml=reports/junit.xml"]
+        timeoutSeconds: 600
+        report: reports/junit.xml
+        require:
+          minExecuted: 1
+          maxFailed: 0
+          maxErrors: 0
+          maxSkipped: 0
+      - id: lint
+        adapter: ruff-json/v1
+        command: ["ruff", "check", "--output-format=json", "."]
+        timeoutSeconds: 120
+        report: reports/ruff.json
+        require:
+          maxViolations: 0
+  web:
+    paths:
+      - "web/**"
+    checks:
+      - id: build
+        adapter: exit-code/v1
+        command: ["npm", "--prefix", "web", "run", "build"]
+        timeoutSeconds: 600
+        require:
+          exitCode: 0

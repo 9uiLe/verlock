@@ -1,0 +1,49 @@
+// Package cli is the verlock command line.
+package cli
+
+import (
+	"fmt"
+	"io"
+
+	"github.com/9uiLe/verlock/internal/version"
+)
+
+const rootUsage = `verlock ` + version.Version + ` — offline attestation verifier
+
+Usage:
+  verlock verify --bundle <dir> --policy <path> --trust <trusted-keys.json> [flags]
+  verlock keygen --alg ecdsa-p256|ed25519 --out <dir>
+  verlock sign --key <private.key> --policy <path> --run <run.json> --out <dir> [flags]
+  verlock version
+
+keygen and sign write software test keys. They are not Secure Enclave keys
+and must not be used as a production Mac signing key.
+
+verify checks a signed bundle offline. It does not query GitHub, so a pass
+does not say the pull request is currently mergeable or up to date.
+`
+
+// Main runs the CLI and returns the process exit code.
+func Main(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, rootUsage)
+		return 2
+	}
+	switch args[0] {
+	case "help", "-h", "--help":
+		fmt.Fprint(stdout, rootUsage)
+		return 0
+	case "version", "-version", "--version":
+		fmt.Fprintln(stdout, "verlock "+version.Version)
+		return 0
+	case "verify":
+		return cmdVerify(args[1:], stdout, stderr)
+	case "keygen":
+		return cmdKeygen(args[1:], stdout, stderr)
+	case "sign":
+		return cmdSign(args[1:], stdout, stderr)
+	default:
+		fmt.Fprintf(stderr, "unknown command %q\n\n%s", args[0], rootUsage)
+		return 2
+	}
+}

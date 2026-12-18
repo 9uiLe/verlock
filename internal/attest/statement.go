@@ -1,0 +1,185 @@
+// Package attest builds and verifies Verlock attestation bundles.
+package attest
+
+import (
+	"time"
+
+	"github.com/9uiLe/verlock/internal/adapters"
+	"github.com/9uiLe/verlock/internal/policy"
+	"github.com/9uiLe/verlock/internal/reason"
+	"github.com/9uiLe/verlock/internal/version"
+)
+
+const (
+	StatementType = "https://in-toto.io/Statement/v1"
+	PredicateType = "https://github.com/9uiLe/verlock/predicate/verify/v1"
+	PredicateVer  = 1
+
+	// MaxValidity is the longest a bundle may remain verifiable after it finishes.
+	MaxValidity = 30 * time.Minute
+	// FutureSkew is how far startedAt may sit ahead of the verifier clock.
+	FutureSkew = 5 * time.Minute
+	// MaxArtifactBytes is the per-file limit for stdout, stderr, and reports.
+	MaxArtifactBytes = 20 << 20
+
+	freshness      = "Current PR mergeability and freshness were not queried."
+	NoticePass     = "Signature and bundle content were verified offline. " + freshness
+	NoticeContent  = "The signature is valid, but bundle content failed verification. " + freshness
+	NoticeRejected = "The signature or bundle was not accepted. " + freshness
+)
+
+// Statement is an in-toto Statement v1 with a Verlock predicate.
+type Statement struct {
+	Type          string    `json:"_type"`
+	Subject       []Subject `json:"subject"`
+	PredicateType string    `json:"predicateType"`
+	Predicate     Predicate `json:"predicate"`
+}
+
+// Subject is one hashed artifact name.
+type Subject struct {
+	Name   string `json:"name"`
+	Digest Digest `json:"digest"`
+}
+
+// Digest holds the hex SHA-256 of an artifact.
+type Digest struct {
+	SHA256 string `json:"sha256"`
+}
+
+// Predicate is the signed Verlock claim.
+type Predicate struct {
+	Version    int           `json:"version"`
+	Target     Target        `json:"target"`
+	Policy     PolicyRef     `json:"policy"`
+	Timestamps Timestamps    `json:"timestamps"`
+	Checks     []AttestCheck `json:"checks"`
+}
+
+// Target identifies the git commits the bundle claims to cover.
+type Target struct {
+	CommitSHA string `json:"commitSHA"`
+	BaseSHA   string `json:"baseSHA"`
+}
+
+// PolicyRef is the digest of the canonical policy JSON.
+type PolicyRef struct {
+	Digest string `json:"digest"`
+}
+
+// Timestamps bounds the signed run. expiresAt is at most 30 minutes after finishedAt.
+type Timestamps struct {
+	StartedAt  string `json:"startedAt"`
+	FinishedAt string `json:"finishedAt"`
+	ExpiresAt  string `json:"expiresAt"`
+}
+
+// AttestCheck is one signed observation. Thresholds are not stored here;
+// the verifier reads them from its own policy.
+type AttestCheck struct {
+	ID            string     `json:"id"`
+	Adapter       string     `json:"adapter"`
+	Command       []string   `json:"command"`
+	CommandString string     `json:"commandString"`
+	ReportPath    string     `json:"reportPath"`
+	Termination   string     `json:"termination"`
+	ExitCode      *int       `json:"exitCode"`
+	StartedAt     string     `json:"startedAt"`
+	FinishedAt    string     `json:"finishedAt"`
+	Artifacts     []Artifact `json:"artifacts"`
+}
+
+// Artifact is one file inside the bundle.
+type Artifact struct {
+	Name   string `json:"name"`
+	Role   string `json:"role"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+// Report is the verifier's result. OK is true only when Reasons is empty.
+type Report struct {
+	OK           bool            `json:"ok"`
+	Verifier     string          `json:"verifier"`
+	Notice       string          `json:"notice"`
+	Notes        []string        `json:"notes"`
+	CommitSHA    string          `json:"commitSHA,omitempty"`
+	BaseSHA      string          `json:"baseSHA,omitempty"`
+	PolicyDigest string          `json:"policyDigest,omitempty"`
+	PolicyPath   string          `json:"policyPath,omitempty"`
+	KeyID        string          `json:"keyID,omitempty"`
+	Algorithm    string          `json:"algorithm,omitempty"`
+	Reasons      []reason.Reason `json:"reasons"`
+	Checks       []CheckResult   `json:"checks"`
+	HumanReview  HumanReview     `json:"humanReview"`
+	Profiles     []string        `json:"profiles"`
+}
+
+// CheckResult is one check row in the report.
+type CheckResult struct {
+	ID      string            `json:"id"`
+	Adapter string            `json:"adapter"`
+	OK      bool              `json:"ok"`
+	Detail  string            `json:"detail"`
+	Samples []adapters.Sample `json:"samples"`
+}
+
+// HumanReview says whether a person should look at the diff.
+type HumanReview struct {
+	Evaluated bool                    `json:"evaluated"`
+	Required  bool                    `json:"required"`
+	Matches   []policy.SensitiveMatch `json:"matches"`
+}
+
+// Options selects a bundle and the trust inputs. HasChanged distinguishes
+// "no file list supplied" from "the diff is empty".
+type Options struct {
+	BundleDir      string
+	PolicyPath     string
+	TrustPath      string
+	ExpectedCommit string
+	ExpectedBase   string
+	Changed        []byte
+	HasChanged     bool
+	Now            time.Time
+}
+
+// Observation is one check result supplied to the test signer.
+type Observation struct {
+	ID          string
+	Termination string
+	ExitCode    int
+	StartedAt   time.Time
+	FinishedAt  time.Time
+	Stdout      []byte
+	Stderr      []byte
+	Report      []byte
+	HasReport   bool
+}
+
+// SignInput is everything the test signer needs. It does not run commands.
+type SignInput struct {
+	Policy       *policy.Policy
+	CommitSHA    string
+	BaseSHA      string
+	StartedAt    time.Time
+	FinishedAt   time.Time
+	Observations []Observation
+}
+
+func newReport(policyPath string) *Report {
+	return &Report{
+		Verifier:    "verlock " + version.Version,
+		Notes:       []string{},
+		Reasons:     []reason.Reason{},
+		Checks:      []CheckResult{},
+		Profiles:    []string{},
+		PolicyPath:  policyPath,
+		HumanReview: HumanReview{Matches: []policy.SensitiveMatch{}},
+	}
+}
+
+// FormatTime renders a UTC timestamp without fractional seconds.
+func FormatTime(t time.Time) string {
+	return t.UTC().Format("2006-01-02T15:04:05Z")
+}
