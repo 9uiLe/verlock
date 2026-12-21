@@ -227,7 +227,7 @@ Predicate version is `1`. It contains:
 
 The predicate does not carry a pass/fail bit or reported counts. The verifier recomputes those from the artifact bytes and the policy it was given.
 
-`verlock sign` sets `expiresAt` to `finishedAt` plus 30 minutes. A verifier whose clock is more than 5 minutes behind `startedAt` rejects the bundle as metadata. A clock at or after `expiresAt` yields `expired`.
+`verlock sign` sets `expiresAt` to `finishedAt` plus 30 minutes. A verifier whose clock is more than 5 minutes behind `startedAt` or `finishedAt` rejects the bundle as metadata. A clock at or after `expiresAt` yields `expired`.
 
 ## 6. Adapters
 

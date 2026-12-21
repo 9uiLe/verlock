@@ -264,6 +264,9 @@ func (c *checker) evaluate(opt Options, pol policy.VerifiedPolicy, sig VerifiedS
 		if started.After(now.Add(FutureSkew)) {
 			c.add(reason.R(reason.MetadataInvalid, "startedAt is too far in the future"))
 		}
+		if finished.After(now.Add(FutureSkew)) {
+			c.add(reason.R(reason.MetadataInvalid, "finishedAt is too far in the future"))
+		}
 	}
 
 	artifactSubs := st.Subject

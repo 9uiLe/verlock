@@ -395,6 +395,18 @@ func TestVerifyRejectsAdversarialBundles(t *testing.T) {
 		}
 	})
 
+	t.Run("future finishedAt", func(t *testing.T) {
+		dir := w.bundle(t, changed, func(st *attest.Statement) {
+			finish := runFinish.Add(10 * 24 * time.Hour)
+			st.Predicate.Timestamps.FinishedAt = attest.FormatTime(finish)
+			st.Predicate.Timestamps.ExpiresAt = attest.FormatTime(finish.Add(attest.MaxValidity))
+		}, obs("python/unit", passJUnit), obs("python/lint", ruffOK))
+		stdout, _, code := w.verify(t, dir, changed, "text")
+		if code == 0 || !strings.Contains(stdout, reason.MetadataInvalid) || !strings.Contains(stdout, "finishedAt is too far in the future") {
+			t.Fatalf("code %d\n%s", code, stdout)
+		}
+	})
+
 	t.Run("p256 pass", func(t *testing.T) {
 		p := newWorld(t, keys.AlgP256, policyYAML)
 		dir := p.bundle(t, changed, nil, obs("python/unit", passJUnit), obs("python/lint", ruffOK))
