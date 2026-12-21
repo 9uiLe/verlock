@@ -227,7 +227,7 @@ predicate の版は `1` です。中身は次です。
 
 predicate は合否ビットも報告件数も持ちません。検証器は、渡された成果物のバイトとポリシーからそれらを計算し直します。
 
-`verlock sign` は `expiresAt` を `finishedAt` の 30 分後にします。検証器の時計が `startedAt` より 5 分を超えて遅れているときは、バンドルをメタデータ不正（`metadata-invalid`）として拒否します。検証器の時計が `expiresAt` 以降なら、結果は `expired` です。
+`verlock sign` は `expiresAt` を `finishedAt` の 30 分後にします。検証器の時計が `startedAt` または `finishedAt` より 5 分を超えて遅れているときは、バンドルをメタデータ不正（`metadata-invalid`）として拒否します。検証器の時計が `expiresAt` 以降なら、結果は `expired` です。
 
 ## 6. アダプタ
 

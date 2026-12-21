@@ -18,7 +18,7 @@ const (
 
 	// MaxValidity is the longest a bundle may remain verifiable after it finishes.
 	MaxValidity = 30 * time.Minute
-	// FutureSkew is how far startedAt may sit ahead of the verifier clock.
+	// FutureSkew is how far startedAt or finishedAt may sit ahead of the verifier clock.
 	FutureSkew = 5 * time.Minute
 	// MaxArtifactBytes is the per-file limit for stdout, stderr, and reports.
 	MaxArtifactBytes = 20 << 20
@@ -82,6 +82,7 @@ type PolicyRef struct {
 }
 
 // Timestamps bounds the signed run. expiresAt is at most 30 minutes after finishedAt.
+// The verifier rejects startedAt or finishedAt more than FutureSkew ahead of its clock.
 type Timestamps struct {
 	StartedAt  string `json:"startedAt"`
 	FinishedAt string `json:"finishedAt"`
