@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -312,6 +313,14 @@ func TestSeatbeltCommands(t *testing.T) {
 	}
 	if !strings.Contains(stdout, `(deny file-write-unlink (literal "/Users/ada/.verlock"))`) || !strings.Contains(stdout, "(deny job-creation)") {
 		t.Fatal(stdout)
+	}
+	if runtime.GOOS == "darwin" {
+		const want = "ai-exec ok\n"
+		stdout, stderr, code = run(t, "ai-exec", "--", "/usr/bin/printf", "%s", want)
+		if code != 0 || stdout != want || stderr != "" {
+			t.Fatalf("ai-exec exit %d, stdout %q, stderr %q", code, stdout, stderr)
+		}
+		return
 	}
 	_, stderr, code = run(t, "ai-exec", "--", "true")
 	if code != 2 || !strings.Contains(stderr, "macOS") {
